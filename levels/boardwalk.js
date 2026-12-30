@@ -58,28 +58,30 @@ function buildBoardwalk({models, layout}) {
     const row=Math.floor(i/20);
     box((row+i)%2?navy:white,X+i%20-9.5,H(s)+.065,Z(s+row),1,.045,1);
   }
-  // Four alternating single sweepers, shown at different phases.
-  [16,33,50,67].forEach((s,i)=>{
-    const x=X+(i%2?2:-2),z=Z(s),a=[.28,-.57,.65,-.19][i];
-    const at=r=>[x+r*Math.cos(a),3.69,z+r*Math.sin(a)];
-    cyl(navy,x,3.15,z,1.13,.3);cyl(gold,x,3.74,z,.87,1.12);
-    cyl(pink,x,4.35,z,.76,.21);cyl(white,x,4.48,z,.37,.07);
-    for(const k of sides){
-      bar(0xff357f,at(.68*k),at(7.2*k),.41);
-      for(const r of [2,4,6])bar(white,at(k*(r-.24)),at(k*(r+.24)),.425);
-      ball(0xff8628,...at(k*7.2),.54,.54,.54);
-    }
-  });
-  const colors=[0xf34b53,0x168cda,0xffae12,0x64bc33,0x9259d6];
-  for(const s of [94,117,140])for(let i=-2;i<=2;i++) {
-    const x=X+i*4,z=Z(s),c=colors[i+2];
-    soft(c,x,5.18,z,3.92,4.36,.68);
-    for(const k of sides){
-      box(c,x+k*1.79,5.18,z,.31,4.28,.94);
-      box(c,x,5.18+k*1.99,z,3.84,.32,.93);
-      for(const f of sides){
-        box(0xffedba,x,5.18,z+f*(.4+.046*k),.23,4.46,.082,0,0,k*.73);
-        for(const h of [3.22,7.13])put('pin',navy,x+k*1.75,h,z+f*.49,.108,.09,.108,0,pi/2);
+  if (!window.HarborPlay) {
+    // Four alternating single sweepers, shown at different phases.
+    [16,33,50,67].forEach((s,i)=>{
+      const x=X+(i%2?2:-2),z=Z(s),a=[.28,-.57,.65,-.19][i];
+      const at=r=>[x+r*Math.cos(a),3.69,z+r*Math.sin(a)];
+      cyl(navy,x,3.15,z,1.13,.3);cyl(gold,x,3.74,z,.87,1.12);
+      cyl(pink,x,4.35,z,.76,.21);cyl(white,x,4.48,z,.37,.07);
+      for(const k of sides){
+        bar(0xff357f,at(.68*k),at(7.2*k),.41);
+        for(const r of [2,4,6])bar(white,at(k*(r-.24)),at(k*(r+.24)),.425);
+        ball(0xff8628,...at(k*7.2),.54,.54,.54);
+      }
+    });
+    const colors=[0xf34b53,0x168cda,0xffae12,0x64bc33,0x9259d6];
+    for(const s of [94,117,140])for(let i=-2;i<=2;i++) {
+      const x=X+i*4,z=Z(s),c=colors[i+2];
+      soft(c,x,5.18,z,3.92,4.36,.68);
+      for(const k of sides){
+        box(c,x+k*1.79,5.18,z,.31,4.28,.94);
+        box(c,x,5.18+k*1.99,z,3.84,.32,.93);
+        for(const f of sides){
+          box(0xffedba,x,5.18,z+f*(.4+.046*k),.23,4.46,.082,0,0,k*.73);
+          for(const h of [3.22,7.13])put('pin',navy,x+k*1.75,h,z+f*.49,.108,.09,.108,0,pi/2);
+        }
       }
     }
   }
@@ -91,12 +93,14 @@ function buildBoardwalk({models, layout}) {
       cyl(wood,u,5.31,z,.38,10.98);
       for(const h of [3,9.8,10.84])cyl(gold,u,h,z,.49,.28);
       bar(wood,[u,2,z],[X+k*3,2.54,z],.31);
-      bar(navy,[X,10.1,z+k*.45],[x,y,z+k*.45],.15);
-      cyl(gold,x,y,z+k*1.15,1.53,.32,0,pi/2);
-      cyl(navy,x,y,z+k*1.35,1.25,.14,0,pi/2);
-      cyl(gold,x,y,z+k*1.45,.56,.15,0,pi/2);
+      if (!window.HarborPlay) {
+        bar(navy,[X,10.1,z+k*.45],[x,y,z+k*.45],.15);
+        cyl(gold,x,y,z+k*1.15,1.53,.32,0,pi/2);
+        cyl(navy,x,y,z+k*1.35,1.25,.14,0,pi/2);
+        cyl(gold,x,y,z+k*1.45,.56,.15,0,pi/2);
+      }
     }
-    cyl(gold,X,10.1,z,.62,1.46,0,pi/2);cyl(0x466784,x,y,z,1.46,2.3,0,pi/2);
+    cyl(gold,X,10.1,z,.62,1.46,0,pi/2);if (!window.HarborPlay) cyl(0x466784,x,y,z,1.46,2.3,0,pi/2);
   });
   function barrel(x,y,z,a) {
     const axis=t=>[x+t*Math.cos(a),y,z-t*Math.sin(a)];
@@ -111,11 +115,13 @@ function buildBoardwalk({models, layout}) {
       cyl(dark,...axis(k*1.91),.23,.08,a,0,pi/2);
     }
   }
-  [-5,2,6,-2,-6,3,0,6,-4].forEach((dx,i)=>{
-    const s=243+i*10,x=X+dx,z=Z(s);
-    if(i%2)barrel(x,H(s)+1.71,z,i%4===1?.16:-.17);
-    else rock(i%4?0x90736a:0xb18769,x,H(s)+1.54,z,1.68,1.7,1.68,i,.4);
-  });
+  if (!window.HarborPlay) {
+    [-5,2,6,-2,-6,3,0,6,-4].forEach((dx,i)=>{
+      const s=243+i*10,x=X+dx,z=Z(s);
+      if(i%2)barrel(x,H(s)+1.71,z,i%4===1?.16:-.17);
+      else rock(i%4?0x90736a:0xb18769,x,H(s)+1.54,z,1.68,1.7,1.68,i,.4);
+    });
+  }
   for(const s of pads)for(let i=0;i<5;i++){
     const x=X+4*i-8,z=Z(s),y=H(s),c=i===0&&s!==403?gold:0x53d346;
     soft(navy,x,y+.14,z,3.88,.29,3.72);soft(c,x,y+.32,z,3.73,.25,3.59);

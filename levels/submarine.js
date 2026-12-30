@@ -79,6 +79,7 @@ function buildSubmarine({T, scene, models, layout}) {
     cyl(ink,bridge+u,11.78,Z-1.55,.13,3.36);
     ball(u<0?gold:0xff5b46,bridge+u,13.51,Z-1.55,.44,.48,.44);
   }
+  if (window.HarborPlay) return; // Play mode hinges the gangway at deck height.
   const end=Z-17;
   for(let i=0;i<10;i++) {
     const y=5.22-i*.24;
