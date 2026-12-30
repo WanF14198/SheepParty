@@ -5,8 +5,8 @@
   const PI=Math.PI, tau=2*PI, ink='#102342', white='#fffdf1', gold='#ffda4d', ice='#60f4ff';
   const panel='rgba(10,33,66,.89)', rim='rgba(255,255,255,.86)';
   const cars=['#ff4144','#34adff','#ffc416','#9e67ff','#1bd783','#ff73b6','#ff821d','#21e6dc'];
-  const labels={ball:'发射',rocket:'冲刺',magnet:'吸附',banana:'放置',shield:'防御',reverse:'反向'};
-  const colors={ball:ice,rocket:'#ff9862',coins:gold,magnet:'#ffacff',banana:'#ffe343',shield:'#59ffc9',reverse:'#ff7396'};
+  const labels={ball:'发射',rocket:'冲刺',banana:'放置',shield:'防御',reverse:'反向'};
+  const colors={ball:ice,rocket:'#ff9862',banana:'#ffe343',shield:'#59ffc9',reverse:'#ff7396'};
   const driftColors=[white,ice,'#ffac29','#ff6ce4'];
   const font='Arial,"Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif';
   const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -77,7 +77,7 @@
   }
   function stamp(t) {
     const digits=n=>String(n).padStart(2,'0');
-    const n=Math.floor(t*100);
+    const n=Math.max(0,Math.floor(t*100+1e-7));
     return digits(Math.floor(n/6000))+':'+digits(Math.floor(n/100)%60)+'.'+digits(n%100);
   }
   function rank(c,race) {
@@ -86,9 +86,6 @@
     box(c,7,0,105,55,13,gradient(c,0,54,'#ff812b','#ec2f30'),white,2);
     text(c,race.rank,37,30,44,gold,4,true);
     text(c,'/ '+race.cars.length,80,33,22,white,0,true);
-    box(c,3,62,101,32,13,panel,rim,1.4);
-    local(c,22,78,.5,()=>itemIcon(c,'coins'));
-    text(c,race.player.bag+' / 5',67,79,19);
   }
   function progress(c,race) {
     const t=clamp(race.player.progress,0,1);
@@ -158,10 +155,7 @@
   }
 
   function itemIcon(c,kind) {
-    if(kind==='coins'){
-      disc(c,0,0,20,'#ef8a0a','#ffe257',5);
-      text(c,'★',0,2,26,'#fff8a6');
-    }else if(kind==='ball'){
+    if(kind==='ball'){
       disc(c,0,0,20,white,ink,2);
       c.save();c.clip();
       for(let j=0;j<5;j++){
@@ -196,12 +190,6 @@
         line(c,[[-13,-4],[3,-4],[3,0],[14,-6],[3,-14],[3,-9],[-13,-9]],white);
         c.rotate(PI);
       }
-    }else{
-      c.save();c.rotate(.4);c.lineCap='butt';
-      c.beginPath();c.moveTo(-13,-16);c.lineTo(-13,2);
-      c.arc(0,2,13,PI,0,true);c.lineTo(13,-16);color(c,null,ink,14);color(c,null,'#ff4262',10);
-      for(const x of [-13,13])box(c,x-5,-16,10,9,0,white);
-      c.restore();
     }
   }
   function circleButton(c,b,held,paint,edge,draw){
@@ -260,7 +248,7 @@
   function effects(c,race){
     const a=race.player;
     if(a.finish||race.done)return;
-    let y=117;
+    let y=82;
     const chip=(kind,label,sec,danger=false)=>{
       const accent=colors[kind];
       box(c,0,y-15,126,31,11,danger?'#a80d39':panel,danger?white:accent,1.7);
@@ -275,8 +263,6 @@
     }
     if(a.reverse>0)chip('reverse','反向',a.reverse,true);
     if(a.shield>0)chip('shield','护盾',a.shield);
-    if(a.magnet>0)chip('magnet','磁铁',a.magnet);
-    if(a.coinBoost>0)chip('coins','金币',a.coinBoost);
     if(a.rocketBoost>0)chip('rocket','火箭',a.rocketBoost);
   }
   // Match the exact charge thresholds used by the driving simulation.

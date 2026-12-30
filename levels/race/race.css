@@ -58,41 +58,6 @@ h1 span{color:#ffdd43}
   .summary{width:43rem}#ranking li{font-size:1.95rem}
 }
 
-/* Gate and car selection are overlaid on the live starting grid. */
-#grid{position:fixed;inset:0;z-index:3;touch-action:none;background:linear-gradient(#0a204c73,transparent 24%)}
-#stage,#choose,#driverPin,.pin{position:absolute;transform:translate(-50%,-50%);text-align:center}
-#stage{top:calc(9% + env(safe-area-inset-top));left:50%;display:flex;align-items:center;gap:1.3rem;padding:.54rem 1.75rem .54rem .62rem;border-radius:4rem;
- color:white;background:#0b244eee;box-shadow:0 .3rem #06193b;font-size:clamp(14px,2rem,32px);white-space:nowrap}
-#place{background:#ffe554;border-radius:3rem;padding:.44rem 1.06rem;color:var(--ink);font-style:italic}
-#driverPin,.pin i{background:#0e2755;color:white;border:.22rem solid #fff;border-radius:.78rem;box-shadow:0 .21rem #102449;
- font:italic 900 clamp(13px,2rem,36px)/1 Arial,sans-serif;display:grid;place-items:center}
-#driverPin{pointer-events:none;background:#64ffdd;color:var(--ink);border-color:var(--ink);padding:.4rem 1rem;font-family:inherit}
-#driverPin:after,.pin i:after{content:'';position:absolute;top:99%;left:calc(50% - .52rem);border:.52rem solid transparent;border-top-color:#14234a}
-.pin{height:clamp(70px,17rem,32vh);touch-action:manipulation;transform:translate(-50%,-62%)!important}
-.pin i{position:absolute;top:0;left:50%;transform:translateX(-50%);width:clamp(29px,4.6rem,80px);height:clamp(24px,3.52rem,65px);border-color:var(--paint)}
-.pin[aria-pressed=true] i{background:#ffe537;color:#112552;transform:translate(-50%,-12%) scale(1.16);border-color:#fff}
-.pin:disabled{cursor:default}
-.pin:disabled i{font-style:normal;background:#13213cbd;color:#eef6ff;border-color:#a7bdd0}
-.pin:disabled i:before{content:'';display:block;width:.6em;height:.48em;background:currentColor;border-radius:.08em;margin-top:.18em}
-.pin:disabled i:after{top:20%;left:50%;transform:translateX(-50%);border:.12em solid;border-radius:.34em;width:.27em;height:.46em}
-#choose{bottom:max(3.6%,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(92%,76rem);font-size:clamp(14px,2.2rem,34px)}
-#pickHint{display:inline-block;margin-bottom:.6em;border-radius:2em;padding:.38em 1.2em;background:#0d2345e8;color:#fff;font-size:max(.69em,12px)}
-#picker{padding:.48em;display:flex;align-items:center;gap:.6em;border-radius:3.4em;background:#0b234bf7;color:white;box-shadow:0 .22em #031a36;border:.09em solid #f1ffff}
-#picker button{border-radius:2.3em;height:2.68em;background:#244b80;color:white;flex:0 0 2.68em;line-height:1;text-align:center}
-#picker #prev,#picker #next{font:800 1.65em/1 Arial;height:1.63em;flex-basis:1.63em}
-#picker button:disabled{opacity:.35;cursor:default}
-#picker #lock{flex-basis:8.55em;white-space:nowrap;font-size:1.08em;background:linear-gradient(#fff374,#ffbf16);box-shadow:inset 0 -.18em #fb8f10;color:var(--ink)}
-#seconds{font:italic 900 .9em Arial;background:#132b50;color:white;border-radius:1.6em;padding:.25em .5em;margin-left:.2em;display:inline-block;min-width:2.58em}
-#seconds.urgent{background:#bb252e;color:white}
-#spec{flex:1;text-align:left;white-space:nowrap;padding-left:.2em}
-#model{display:block;color:#ffe676;font-size:1.12em;line-height:1.32}
-#trait{display:block;font-size:max(.72em,12px);color:#d4edff;padding-top:.17em}
-@media(max-width:560px){
- #choose{width:96%}#picker{border-radius:1.55em;gap:.32em;padding:.42em}#picker #lock{flex-basis:6em;font-size:.97em}
- #seconds{display:block;background:none;color:inherit;padding:0}#spec{text-align:center}#model{font-size:1em}#trait{font-size:11px}
- #picker #prev,#picker #next{font-size:1.3em}
-}
-
 .identity{display:flex;gap:1rem;justify-content:space-between;align-items:center}
 #nick{font:700 max(1.4rem,11px) "Microsoft YaHei UI",sans-serif;user-select:text;-webkit-user-select:text;color:white;border:.17rem solid #a3edff99;border-radius:3rem;padding:.56rem 1rem;width:19.4rem;text-align:center;background:#0a234bc9}
 #nick::placeholder{color:#dcf3ff}

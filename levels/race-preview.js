@@ -589,11 +589,13 @@ function drawGrid(m,live) {
   }
   soft(gold, line, 9.01, center, .92, 1.925, 7.54);
   soft(ink, line, 9.01, center, 1.02, 1.65, 7.288);
+  // In a rolling start the route is open as soon as each driver arrives.
+  const lamp = live ? 0x20ed89 : 0xff3835;
   for (let i = -2; i <= 2; i++) {
-    for (const [c, x, r] of [[0x486079, -.526, .607], [0xff3835, -.629, .46]]) {
+    for (const [c, x, r] of [[0x486079, -.526, .607], [lamp, -.629, .46]]) {
       cyl(c, line + x, 9.01, center + i * 1.351, r, .16, 0, 0, pi / 2);
     }
-    box(0xff9586, line - .711, 9.23, center + i * 1.351, .018, .104, .344);
+    box(live ? 0xc2ffda : 0xff9586, line - .711, 9.23, center + i * 1.351, .018, .104, .344);
   }
 }
 

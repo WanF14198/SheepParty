@@ -110,8 +110,7 @@ function startCamera(world){
       if(e.code==='Enter'&&!e.repeat&&document.activeElement?.tagName!=='BUTTON')start();
       return;
     }
-    if(mode==='grid'){grid.key(e);return}
-    if(mode==='prepare'||mode==='result')return;
+    if(mode!=='race')return;
     if(['Space','ArrowRight','ArrowLeft'].includes(e.code))e.preventDefault();
     if(e.code==='KeyF'&&e.repeat)return;
     if(e.code==='KeyF'&&mode==='race')turboPending=true;
@@ -148,13 +147,17 @@ function startCamera(world){
     karts.forEach((k,i)=>{
       group.add(k.root);
       const p=course.main.at(course.main.marks.grid,(i-3.5)*2.55);
+      k.root.position.set(p.x,p.y+.055,p.z);
+      k.root.rotation.set(0,p.yaw-Math.PI/2,0);
+      k.update(0,0,0,false,false,clock);
       const d=shadows[i];d.rotation.set(-Math.PI/2,0,0);d.position.set(p.x,p.y+.08,p.z);d.visible=true;
     });
     group.visible=true;
     race=new R.Heat(course,null);
     mode='grid';acc=0;notice=0;announced=false;
-    grid.begin(garage.id,garage.order,retry?seats:null);
-    race.time=-grid.firstAt;
+    grid.begin(garage.id,garage.order,retry);
+    // Late arrivals see the lead already earned by earlier racers.
+    race.time=Math.min(0,-grid.firstAt);
     seats=grid.seats;
     if(retry)track('LevelRetry');
     last=performance.now();
@@ -172,7 +175,8 @@ function startCamera(world){
     mode='result';clear();hud.hidden=true;motion.stop();
     $('result').hidden=false;
     $('title').textContent=race.rank===1?'海港冠军！':'第 '+race.rank+' 名';
-    $('score').textContent=R.carTypes[race.player.id][0]+'　·　金币 × '+race.player.coins+'　·　漂移小喷 × '+race.player.drifts;
+    const time=race.player.finish?'用时 '+format(race.player.finish):'完成 '+Math.floor(race.player.progress*100)+'%';
+    $('score').textContent=time+'　·　漂移小喷 × '+race.player.drifts;
     $('ranking').replaceChildren(...race.positions().map((a,i)=>{
       const li=document.createElement('li');
       if(a===race.player)li.className='me';
@@ -247,9 +251,8 @@ function startCamera(world){
   function feedback(){
     for(const e of race.events){
       if(e.car===race.player){
-        if(e.type==='speed'&&e.kind!=='ramp')say({turbo:'氮气加速！',rocket:'火箭冲刺！',drift:(e.tier||1)+' 级小喷！',pad:'加速带！',coins:'集满 5 枚 · 金币加速！',landing:'完美落地！'}[e.kind]||'冲刺！',.84);
-        if(e.type==='pickup')say({ball:'足球追击',rocket:'火箭冲刺',magnet:'金币磁铁',shield:'防护盾',banana:'香蕉皮',reverse:'反向弹'}[e.kind]+' · '+(motion.touch?'点击使用':'按 E 使用'));
-        if(e.type==='magnet')say('磁铁吸附！');
+        if(e.type==='speed'&&e.kind!=='ramp')say({turbo:'氮气加速！',rocket:'火箭冲刺！',drift:(e.tier||1)+' 级小喷！',pad:'加速带！',landing:'完美落地！'}[e.kind]||'冲刺！',.84);
+        if(e.type==='pickup')say({ball:'足球追击',rocket:'火箭冲刺',shield:'防护盾',banana:'香蕉皮',reverse:'反向弹'}[e.kind]+' · '+(motion.touch?'点击使用':'按 E 使用'));
         if(e.type==='shield')say('护盾开启！');
         if(e.type==='block')say('挡住了！');
         if(e.type==='banana')say('已放下香蕉皮');
@@ -277,7 +280,7 @@ function startCamera(world){
     return !r.player.cut&&d<34&&d>6&&notice>0&&!message.includes('花园');
   }
   // A quick tap can begin and end between render frames. Consume it once,
-  // on the first physics step, including while other drivers are picking.
+  // on the first physics step, including while other drivers approach the grid.
   function stepRace(duration){
     race.step(mode==='race'?controls():{},duration);
     usePending=turboPending=false;
@@ -298,7 +301,7 @@ function startCamera(world){
         while(!race.done&&targetTime-race.time>=R.STEP-1e-10){
           stepRace();
         }
-        // Respect a deadline falling between two fixed physics ticks.
+        // An arrival may fall between two fixed physics ticks.
         if(race.cars.some(a=>!a.started&&a.startAt<=targetTime+1e-10)){
           stepRace(targetTime-race.time);
         }

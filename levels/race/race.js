@@ -5,24 +5,14 @@
   const dt=1/60, clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v)), mix=(a,b,t)=>a+(b-a)*t;
   const delta=a=>Math.atan2(Math.sin(a),Math.cos(a));
   const ease=t=>t*t*(3-2*t);
-  // Slot identity is independent of the character. All racers use these stats.
-  const specs=[
-    {speed:1.35,turn:.94},              // racing
-    {impact:.42},                       // off-road
-    {turn:1.20},                        // kart
-    {accel:1.38,boost:1.11},            // rocket
-    {charge:1.38},                      // drift
-    {mass:1.85,impact:.82},             // heavy
-    {item:1.28},                        // lucky
-    {speed:.45,turn:1.04,accel:1.06}    // touring
-  ].map(s=>({speed:0,turn:1,accel:1,boost:1,impact:1,mass:1,item:1,charge:1,...s}));
+  // Kart model and driver identity are cosmetic. All cars use the same physics.
   const turboDuration=1,turboCooldown=6;
   // Each source fills a fraction of the remaining speed headroom. A second
   // source always helps, but the total bonus stays below 14 m/s in any order.
   const bonusCap=14;
-  const bonuses={turbo:6,coinBoost:8.75,rocketBoost:10.5,boost:8.25,trackBoost:8.25};
+  const bonuses={turbo:6,rocketBoost:10.5,boost:8.25,trackBoost:8.25};
   const boostKeys=Object.keys(bonuses);
-  const timers=['hit','spin','magnet','shield','immune','reverse','turboCd',...boostKeys];
+  const timers=['hit','spin','shield','immune','reverse','turboCd',...boostKeys];
   function speedBonus(a){
     let bonus=0;
     for(const key of boostKeys)if(a[key]>0)bonus+=(1-bonus/bonusCap)*bonuses[key];
@@ -63,18 +53,15 @@
     };
   }
 
-  function pickups({main,cut,coins,items}){
+  function pickups({main,items}){
     const list=[];
-    function add(branch,s,l,h,kind){
-      const p=(branch?cut:main).at(s,l,h);
-      list.push({...p,cut:branch,s,l,kind,active:true,taken:0,respawn:0});
-    }
-    for(const [s,l] of coins)for(let i=0;i<4;i++)add(false,s+i*3.38,l,1.35,'coin');
-    for(let i=0;i<5;i++)add(true,cut.marks.ramp+1+i*2.65,0,1.22+Math.sin(i*Math.PI/4)*2.5,'coin');
-    const rows=[['ball','rocket','magnet'],['shield','banana','reverse'],
-      ['rocket','ball','shield'],['reverse','magnet','banana'],['ball','rocket','shield']];
+    const rows=[['ball','rocket','shield'],['shield','banana','reverse'],
+      ['rocket','ball','shield'],['reverse','rocket','banana'],['ball','rocket','shield']];
     items.forEach((s,row)=>{
-      rows[row%rows.length].forEach((kind,i)=>add(false,s,(i-1)*4.18,1.63,kind));
+      rows[row%rows.length].forEach((kind,i)=>{
+        const l=(i-1)*4.18;
+        list.push({...main.at(s,l,1.63),cut:false,s,l,kind,active:true,taken:0,respawn:0});
+      });
     });
     return list;
   }
@@ -89,11 +76,11 @@
       this.cutSlot=this.staggered?4:(id+3)%8;
       const grid=course.main.marks.grid;
       this.cars=Array.from({length:8},(_,i)=>{
-        const a={id:i,spec:specs[i],startAt:this.staggered?Infinity:0,started:!this.staggered,
+        const a={id:i,startAt:this.staggered?Infinity:0,started:!this.staggered,
           s:grid,l:(i-3.5)*2.55,cut:false,usedCut:false,progress:0,
           v:0,steer:0,yaw:0,slip:0,charge:0,drift:false,dir:0,drifts:0,
           hit:0,spin:0,spinTime:1,turboCd:0,turboHeld:false,
-          coins:0,bag:0,item:null,magnet:0,held:false,
+          item:null,held:false,
           finish:0,pad:-1,air:0,phase:0,tier:0,shield:0,reverse:0,immune:0,gotItem:0};
         clearBoosts(a);this.pose(a);return a;
       });
@@ -108,7 +95,7 @@
       if(isPlayer)this.player=a;
       if(startAt<=this.time+1e-10){
         a.started=true;
-        // A confirmation may arrive just after this tick's integration.
+        // A gate crossing may arrive just after this tick's integration.
         const lag=Math.min(dt,this.time-startAt);
         if(lag>1e-10){
           this.drive(a,isPlayer?{}:this.bot(a),lag);
@@ -145,24 +132,22 @@
       });
     }
     speed(a,duration,kind,tier=0){
-      const key=kind==='rocket'?'rocketBoost':kind==='coins'?'coinBoost':
+      const key=kind==='rocket'?'rocketBoost':
         ['pad','ramp','landing'].includes(kind)?'trackBoost':'boost';
-      a[key]=Math.max(a[key],duration*a.spec.boost);
+      a[key]=Math.max(a[key],duration);
       this.emit('speed',a,{kind,tier});
     }
     use(a){
       const kind=a.item;if(!a.started||!kind||a.spin||a.finish)return;
       a.item=null;
-      const power=a.spec.item;
-      if(kind==='rocket')return this.speed(a,2.45*power,'rocket');
-      if(kind==='magnet'){a.magnet=6*power;this.emit('magnet',a);return}
+      if(kind==='rocket')return this.speed(a,2.45,'rocket');
       if(kind==='shield'){
-        a.reverse=0;a.shield=4.2*power;this.emit('shield',a);return;
+        a.reverse=0;a.shield=4.2;this.emit('shield',a);return;
       }
       if(kind==='banana'){
         const s=a.s-1.65,l=a.l;
         const p=this.path(a).at(s,l);
-        this.bananas.push({...p,s,l,cut:a.cut,owner:a,age:0,life:8*power});
+        this.bananas.push({...p,s,l,cut:a.cut,owner:a,age:0,life:8});
         this.emit('banana',a);return;
       }
       const rivals=this.positions().filter(b=>b.started&&b!==a&&!b.finish);
@@ -181,10 +166,10 @@
       }
       endDrift(a);
       if(kind==='reverse'){
-        a.reverse=1.65*owner.spec.item;
+        a.reverse=1.65;
         this.emit('reverse',a,{owner,kind});
       }else{
-        a.spinTime=(kind==='banana' ? .54 : .73)*owner.spec.item;
+        a.spinTime=kind==='banana' ? .54 : .73;
         a.spin=a.spinTime;a.v*=kind==='banana' ? .58 : .4;clearBoosts(a);
         this.emit('strike',a,{owner,kind});
       }
@@ -216,18 +201,14 @@
           a.pad=i;this.speed(a,1.05,'pad');
         }
       });
+      if(a.item)return;
       // Give trailing cars another chance after a short shared respawn.
       for(const p of this.pickups){
         if(!p.active||a.cut!==p.cut||Math.abs(p.s-a.s)>1.12||(p.taken&(1<<a.id)))continue;
-        if(p.kind==='coin'){
-          if(!a.magnet&&Math.abs(a.l-p.l)>1.67)continue;
-          a.coins++;a.bag++;this.emit('coin',a);
-          if(a.bag===5){a.bag=0;this.speed(a,1.28,'coins')}
-        }else{
-          if(a.item||Math.abs(a.l-p.l)>2.08)continue;
-          a.item=p.kind;a.gotItem=this.time;this.emit('pickup',a,{kind:a.item});
-        }
+        if(Math.abs(a.l-p.l)>2.08)continue;
+        a.item=p.kind;a.gotItem=this.time;this.emit('pickup',a,{kind:a.item});
         p.active=false;p.taken|=1<<a.id;p.respawn=this.time+.56;
+        break;
       }
     }
     botUse(a,bend){
@@ -239,7 +220,6 @@
         case 'shield':return !!a.reverse||this.shots.some(s=>s.target===a);
         case 'banana':return this.cars.some(b=>b.started&&b.cut===a.cut&&b.s<a.s&&a.s-b.s<14&&Math.abs(a.l-b.l)<2.3);
         case 'rocket':return !a.rocketBoost&&Math.abs(bend)<.04;
-        case 'magnet':return true;
         default:return this.cars.some(b=>b.started&&b!==a&&!b.finish&&!b.immune&&b.progress>a.progress);
       }
     }
@@ -251,14 +231,16 @@
         if(diff>0&&diff<23&&Math.abs(goal-l)<3.5)goal=mix(goal,l,1-diff/23);
       }
       const approach=this.branch.from-a.s;
-      if(!a.cut&&a.id===this.cutSlot&&approach<28&&approach>0)goal=4.95;
+      const enter=!a.cut&&a.id===this.cutSlot&&approach<28&&approach>0;
+      if(enter)goal=4.95;
       if(a.cut)goal=0;
       for(const p of this.bananas)if(p.cut===a.cut&&p.s>a.s&&p.s-a.s<12&&Math.abs(goal-p.l)<1.6)
         goal=p.l>0?p.l-2:p.l+2;
       goal=clamp(goal,-this.path(a).width(a.s)+1.8,this.path(a).width(a.s)-1.8);
-      const steer=clamp((goal-a.l)*.22-a.yaw*1.58+bend*a.v*.36+a.l*.016,-1,1);
+      // Make a deliberate right turn at the fork, under the same rules as a player.
+      const steer=clamp((goal-a.l)*.22-a.yaw*1.58+bend*a.v*.36+a.l*.016,enter&&approach<6?.45:-1,1);
       const use=this.botUse(a,bend);
-      // Wait for a clear run out of a bend. Vary the opening by car, not by rank.
+      // Wait for a clear run out of a bend. CPU drivers choose different moments.
       const turbo=a.started&&!a.finish&&!a.spin&&!a.turboCd&&!a.rocketBoost&&!a.cut&&
         this.time-a.startAt>1.8+(a.id*3%8)*.34&&!(use&&a.item==='rocket')&&
         Math.abs(steer)<.45&&Math.abs(bend)<.026&&Math.abs(corner(this.course.main,a.s+12))<.03;
@@ -270,7 +252,7 @@
       const side=Math.sign(a.l);
       a.l=side*(limit-.09);a.yaw=-side*.17;
       if(a.hit>0)return;
-      a.v*=1-.31*a.spec.impact;a.hit=.66;clearBoosts(a);endDrift(a);
+      a.v*=.69;a.hit=.66;clearBoosts(a);endDrift(a);
       this.emit('bump',a);
     }
     contacts(a,b){
@@ -281,11 +263,10 @@
         const back=ds>0?a:b,front=ds>0?b:a;
         back.s=front.s-2.8;
         const impulse=Math.max(0,back.v-front.v);
-        const share=back.spec.mass/(front.spec.mass+back.spec.mass);
-        front.v+=impulse*.72*share;back.v-=impulse*(1.3-share)*.82*back.spec.impact;
+        front.v+=impulse*.36;back.v-=impulse*.656;
       }else{
-        const push=Math.sign(dl||1)*(1.94-Math.abs(dl))/(a.spec.mass+b.spec.mass);
-        a.l-=push*b.spec.mass;b.l+=push*a.spec.mass;this.bound(a);this.bound(b);
+        const push=Math.sign(dl||1)*(1.94-Math.abs(dl))*.5;
+        a.l-=push;b.l+=push;this.bound(a);this.bound(b);
       }
     }
     drive(a,input,elapsed=dt) {
@@ -309,7 +290,7 @@
       if(input.use&&!a.held)this.use(a);
       a.held=!!input.use;
       const path=this.path(a),bend=corner(path,a.s+1.25);
-      a.steer=mix(a.steer,clamp(input.steer||0,-1,1)*(a.reverse?-1:1),.178*a.spec.turn);
+      a.steer=mix(a.steer,clamp(input.steer||0,-1,1)*(a.reverse?-1:1),.178);
       if(!a.drift&&input.drift&&Math.abs(a.steer)>.18&&a.v>6&&!a.spin&&!a.air){
         a.drift=true;a.dir=Math.sign(a.steer);a.charge=0;
       }
@@ -320,21 +301,19 @@
           endDrift(a);
         }else{
           const curve=Math.max(0,bend*a.dir);
-          a.charge=Math.min(1,a.charge+elapsed*a.spec.charge*(.04+.35*Math.max(0,a.steer*a.dir)+Math.min(.59,curve*13)));
+          a.charge=Math.min(1,a.charge+elapsed*(.04+.35*Math.max(0,a.steer*a.dir)+Math.min(.59,curve*13)));
           a.tier=tierOf(a.charge);
         }
       }
       a.slip=mix(a.slip,a.drift?a.dir:0,.11);
-      const player=a===this.player;
-      const caution=player?0:.8+(a.id*7%5)*.22;
-      const top=(a.cut?13:17.75)+a.spec.speed-caution;
+      const top=a.cut?13:17.75;
       // Automatic throttle brakes for a corner when the driver isn't turning into it.
       const grip=clamp(Math.sign(bend)*a.steer*2.8,0,1);
       const brake=Math.min(1,Math.abs(bend)*16)*(a.drift&&grip>.35 ? .55 : 6.8-grip*5.4);
       const bonus=speedBonus(a),max=a.spin?4:top-brake+bonus;
-      const thrust=a.rocketBoost?30:a.coinBoost?27:a.turbo?24:bonus?21:11;
-      a.v+=clamp(max-a.v,-13*elapsed,thrust*a.spec.accel*elapsed);
-      const turn=(a.steer*(a.drift?1.76:1.46)*a.spec.turn+a.slip*.13)*clamp(a.v/7,.13,1);
+      const thrust=a.rocketBoost?30:a.turbo?24:bonus?21:11;
+      a.v+=clamp(max-a.v,-13*elapsed,thrust*elapsed);
+      const turn=(a.steer*(a.drift?1.76:1.46)+a.slip*.13)*clamp(a.v/7,.13,1);
       const rate=turn-bend*a.v*(a.cut ? .30 : .76)-a.yaw*(a.drift?3.13:3.9)-a.l*(a.cut ? .13 : .009);
       a.yaw=clamp(a.yaw+rate*elapsed,-.68,.68);
       a.l+=Math.sin(a.yaw)*a.v*elapsed*(a.air ? .14 : 1);
@@ -343,7 +322,7 @@
 
       // Right at the marked split; neutral or left keeps the coastal road.
       if(!a.cut&&before<this.branch.from&&a.s>=this.branch.from&&a.l>=2.35&&
-          (player?a.steer>.14:(a.steer>.14||a.l>4.3))&&!a.spin){
+          a.steer>.14&&!a.spin){
         a.cut=true;a.usedCut=true;a.s=-10;a.l-=3.8;a.yaw*=.45;
         this.emit('fork',a);
       }else if(a.cut){
@@ -362,7 +341,7 @@
         // parking slots only after every car has taken the same step.
         const part=a.s>before?clamp((this.course.main.marks.finish-before)/(a.s-before),0,1):1;
         a.finish=Math.max(Number.EPSILON,this.time-elapsed+elapsed*part);
-        clearBoosts(a);a.spin=0;a.reverse=0;a.shield=0;a.magnet=0;endDrift(a);
+        clearBoosts(a);a.spin=0;a.reverse=0;a.shield=0;endDrift(a);
       }
     }
     step(input={},maxStep=dt){

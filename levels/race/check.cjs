@@ -13,38 +13,23 @@ const course=env.createCoastCourse(T,{x:-57,y:3,z:-59});
   const from={x:-58,z:-59},to={x:-56,z:-59};
   assert(!q.cross(0,to,from,0));
   assert(!q.cross(0,{x:-58,z:-52},{x:-56,z:-52},0));
-  assert(!q.take(1,2,0));
   const arrival=[4,7,6,1,2,0,3,5];
+  const slots=[3,4,2,5,1,6,0,7];
+  assert(!q.arrive(8,0));assert(!q.arrive(0,NaN));
   for(const [index,id] of arrival.entries()){
-    const at=index*.25;
+    const at=10+index*.25;
     assert(q.cross(id,from,to,at));
     assert(!q.cross(id,from,to,at+.3));
-    assert.equal(q.picks[id].deadline,at+4);
+    assert.equal(q.entries[id].slot,slots[index]);
+    assert.equal(q.seats[slots[index]],id);
+    assert.equal(q.startOffset(id),at-10);
   }
-  // Concurrent windows: late arrivals can confirm while the first player browses.
-  assert(q.preview(4,2,1.9));
-  assert(q.take(5,2,2));
-  assert(!q.take(4,2,2));assert.notEqual(q.picks[4].focus,2);
-  assert(!q.take(5,0,2));assert.equal(q.count,1);
-  assert(q.preview(4,6,3.999));
-  q.expire(4);
-  assert.equal(q.seats[6],4);assert.equal(q.picks[4].lockedAt,4);
-  assert.equal(q.picks[7].slot,-1);
-  assert(!q.take(4,3,4));assert.equal(q.count,2);
-  assert(q.take(7,3,4.249));
-  q.expire(20);
-  assert.equal(q.count,8);assert.equal(new Set(q.seats).size,8);
-  assert(!q.seats.includes(-1));assert.equal(q.picks[3].lockedAt,5.5);
-  // An input on the deadline cannot steal another driver's expired selection.
+  assert.equal(new Set(q.seats).size,8);
   const simultaneous=new R.GridQueue(gate);
   assert(simultaneous.arrive(3,6));assert(simultaneous.arrive(2,6));
-  assert(!simultaneous.arrive(3,8));assert(!simultaneous.arrive(8,0));
-  assert(!simultaneous.take(3,0,5));
-  assert(simultaneous.preview(3,1,9.99));assert(simultaneous.preview(2,1,9.99));
-  assert(!simultaneous.take(2,0,10));
-  assert.equal(simultaneous.seats[1],3);
-  assert.equal(simultaneous.picks[2].lockedAt,10);
-  assert.equal(simultaneous.count,2);
+  assert.equal(simultaneous.startOffset(3),simultaneous.startOffset(2));
+  assert.notEqual(simultaneous.entries[3].slot,simultaneous.entries[2].slot);
+  assert(!simultaneous.arrive(3,8));assert(!simultaneous.arrive(5,5));
   const drivers=q.order.map(id=>R.makeSheep(T,id));
   for(let slot=0;slot<8;slot++){
     const kart=R.makeKart(T,slot,null);
@@ -58,34 +43,27 @@ const course=env.createCoastCourse(T,{x:-57,y:3,z:-59});
   }
 }
 {
-  // Cross at 0 and 2. The first driver locks early, the second waits until
-  // timeout. No roster, seat animation or confirmation can move either start.
+  // The first kart is live on arrival. A second driver arriving two seconds
+  // later cannot be targeted beforehand and keeps the full two-second gap.
   const q=new R.GridQueue(),r=new R.Heat(course,null);
-  assert(q.arrive(0,0));assert(q.take(0,7,.35));
-  const first=r.cars[7],second=r.cars[0],grid=course.main.marks.grid;
-  r.time=-q.picks[0].deadline;
-  assert(r.schedule(7,q.startOffset(0)));
-  assert(!r.schedule(7,1));
-  for(let i=0;i<120;i++)r.step();
-  assert(q.arrive(1,2));assert(q.preview(1,0,2.5));
-  assert.equal(q.picks[1].deadline,6);assert.equal(q.startOffset(1),2);
-  for(let i=0;i<119;i++)r.step();
-  assert(!first.started&&first.s===grid);
-  r.step();assert(first.started&&!second.started&&r.player===null);
-  first.item='ball';r.use(first);assert.equal(r.shots.length,0);
-  r.strike(second,first,'ball');assert.equal(second.spin,0);
-  for(let i=0;i<120;i++)r.step();
-  assert(first.s>grid+10&&!second.started&&second.s===grid);
-  q.expire(6);assert.equal(q.seats[0],1);
-  assert(r.schedule(0,q.startOffset(1),true));
-  assert(second.started&&second.v<1e-8&&r.rank===2);
-  r.step();assert(second.s>grid);
-  // More racers can still be on the pier after both cars are underway.
-  for(let i=2;i<8;i++){
-    assert(q.arrive(i,6+i*.43));
-    assert(q.take(i,i-1,6+i*.43));
-    assert(r.schedule(i-1,q.startOffset(i)));
+  function board(id,at){
+    assert(q.arrive(id,at));
+    const slot=q.entries[id].slot;
+    assert(r.schedule(slot,q.startOffset(id),id===1));
+    return r.cars[slot];
   }
+  const first=board(0,0),grid=course.main.marks.grid;
+  assert(first.started&&r.player===null);
+  assert(!r.schedule(first.id,1));
+  first.item='ball';r.use(first);assert.equal(r.shots.length,0);
+  const waiting=r.cars[R.gridSlot(2)];
+  r.strike(waiting,first,'ball');assert.equal(waiting.spin,0);
+  for(let i=0;i<120;i++)r.step();
+  assert(first.s>grid+10&&!waiting.started&&waiting.s===grid);
+  const second=board(1,2);
+  assert(second===waiting&&second.started&&second.v<1e-8&&r.rank===2);
+  r.step();assert(second.s>grid);
+  for(let i=2;i<8;i++)board(i,2+(i-1)*.43);
   for(let i=0;i<60*80&&!r.done;i++)r.step();
   assert(r.done&&r.cars.every(a=>a.started&&a.finish>a.startAt));
   assert.equal(r.positions()[0].finish,Math.min(...r.cars.map(a=>a.finish)));
@@ -158,36 +136,27 @@ for(let id=0;id<8;id++){
   a.turboCd=0;r.step({turboTap:true});assert(!a.turboCd&&launches()===2);
 }
 {
-  // The fifth coin works even under a rocket, with no shared timer or item cost.
-  const r=new R.Heat(course,1),a=r.player;
-  const coins=r.pickups.filter(p=>p.kind==='coin'&&!p.cut);
-  a.item='rocket';
-  for(let i=0;i<10;i++){
-    const coin=coins[i];
-    a.s=coin.s;a.l=coin.l;r.collect(a);
-    assert.equal(a.coins,i+1);assert.equal(a.bag,(i+1)%5);
-    if(i<4)assert.equal(a.coinBoost,0);
-    if(i===4){
-      assert.equal(a.coinBoost,1.28);assert.equal(a.item,'rocket');
-      r.use(a);assert.equal(a.rocketBoost,2.45);assert.equal(a.coinBoost,1.28);
-    }
+  // Decorative coins never enter the simulation or create an item/boost.
+  const r=new R.Heat({...course,boosts:[]},1),a=r.player;
+  const items=['ball','banana','reverse','rocket','shield'];
+  assert.deepEqual([...new Set(r.pickups.map(p=>p.kind))].sort(),items);
+  r.pickups=[];
+  for(const [s,l] of course.coins)for(let i=0;i<4;i++){
+    a.s=s+i*3.38;a.l=l;r.collect(a);
   }
-  assert.equal(r.events.filter(e=>e.kind==='coins').length,2);
-  assert.equal(a.coinBoost,1.28);assert.equal(a.rocketBoost,2.45);
-  assert.equal(a.turboCd,0);
-  // Isolate the clocks on the starting straight, out of reach of other cars.
-  a.s=course.main.marks.grid;a.l=0;a.trackBoost=0;r.drive(a,{turbo:true});
-  assert.equal(R.boostCount(a),3);assert.equal(R.speedBonus(a),13.25);
+  assert(!a.item&&!r.events.length&&!R.boostCount(a));
+  assert(!('bag' in a||'coins' in a||'coinBoost' in a||'magnet' in a));
+  a.s=course.main.marks.grid;a.l=0;a.item='rocket';
+  r.drive(a,{turbo:true,use:true});
+  assert.equal(R.boostCount(a),2);assert.equal(R.speedBonus(a),12);
   for(let i=0;i<60;i++)r.drive(a,{});
-  assert(!a.turbo&&a.coinBoost&&a.rocketBoost&&R.speedBonus(a)===12.6875);
-  for(let i=0;i<17;i++)r.drive(a,{});
-  assert(!a.coinBoost&&a.rocketBoost&&R.speedBonus(a)===10.5);
+  assert(!a.turbo&&a.rocketBoost&&R.speedBonus(a)===10.5);
   a.l=20;r.bound(a);
   assert.equal(R.speedBonus(a),0);assert(a.turboCd>0);
 }
 {
   // Every source adds less to a combination than to a car at base speed.
-  const keys=['turbo','coinBoost','rocketBoost','boost','trackBoost'];
+  const keys=['turbo','rocketBoost','boost','trackBoost'];
   for(let mask=1;mask<1<<keys.length;mask++){
     const active=Object.fromEntries(keys.map((key,i)=>[key,(mask>>i)&1]));
     const bonus=R.speedBonus(active);
@@ -207,31 +176,28 @@ for(let id=0;id<8;id++){
   assert(r.cars.every(b=>b===a||!b.turboCd));
 }
 {
-  // Each slot has a distinct handling or item benefit at equal speed.
-  function car(id){
-    const heat=new R.Heat(course,id),a=heat.player;
-    a.l=0;a.v=16;a.s=course.main.marks.sprint+12;
-    return {heat,a};
+  // Identical controls at the same position must give identical handling,
+  // whether this slot belongs to a CPU or the local player.
+  const heat=new R.Heat(course,0);
+  function exercise(a){
+    a.s=course.main.marks.sprint+2;a.l=0;
+    const samples=[];
+    for(let j=0;j<100;j++){
+      heat.drive(a,{steer:j>=85?1:0,drift:j>=85});
+      samples.push([a.v,a.s,a.l,a.steer,a.yaw,a.charge]);
+    }
+    a.charge=1;heat.drive(a,{});
+    a.item='rocket';heat.use(a);a.item='shield';heat.use(a);
+    assert.equal(a.rocketBoost,2.45);assert.equal(a.shield,4.2);
+    samples.push([a.boost,a.rocketBoost,a.shield]);
+    a.l=20;heat.bound(a);samples.push([a.v,a.hit,a.l]);
+    return samples;
   }
-  const [fast,offroad,kart,rocket,drifter,heavy,lucky,balanced]=Array.from({length:8},(_,id)=>car(id));
-  for(const {heat,a} of [fast,kart,rocket,drifter,balanced]){
-    heat.drive(a,{steer:1});
-  }
-  assert(kart.a.steer>balanced.a.steer&&balanced.a.steer>fast.a.steer);
-  assert(rocket.a.v>balanced.a.v);
-  for(const {heat,a} of [fast,balanced])for(let j=0;j<20;j++)heat.drive(a,{});
-  assert(fast.a.v>balanced.a.v);
-  for(const {heat,a} of [offroad,lucky]){a.l=9;heat.bound(a)}
-  assert(offroad.a.v>lucky.a.v);
-  for(const {heat,a} of [drifter,car(1)]){
-    a.steer=1;heat.drive(a,{steer:1,drift:true});
-    if(a!==drifter.a)assert(drifter.a.charge>a.charge);
-  }
-  const b=heavy.heat.cars[0];
-  b.s=heavy.a.s;b.l=1;heavy.heat.contacts(heavy.a,b);
-  assert(b.l-1>Math.abs(heavy.a.l));
-  lucky.a.item='shield';lucky.heat.use(lucky.a);
-  assert(lucky.a.shield>4.2);
+  const baseline=exercise(heat.player);
+  for(const a of heat.cars.slice(1))assert.deepEqual(exercise(a),baseline);
+  const [a,b]=heat.cars;
+  a.l=0;b.l=1;heat.contacts(a,b);
+  assert(Math.abs(a.l+b.l-1)<1e-9,'Equal mass gives equal lateral displacement');
 }
 {
   const r=new R.Heat(course,2),a=r.player;
@@ -266,7 +232,6 @@ for(let id=0;id<8;id++){
   assert.equal(a.item,null);assert(r.shots[0].target.s<a.s);
   a.item='rocket';r.drive(a,{use:true});assert.equal(a.item,'rocket');
   r.drive(a,{});r.drive(a,{use:true});assert(a.rocketBoost>2);
-  a.item='magnet';r.use(a);assert.equal(a.magnet,6);
   for(let j=0;j<130;j++)r.flight();
   assert(r.cars.some(b=>b.spin>0));
 }
@@ -319,7 +284,7 @@ for(let id=0;id<8;id++){
   assert(Math.abs(r.time-r.player.finish-30)<1e-9);
   assert.equal(r.positions()[1].id,4);
 }
-console.log('PASS: four-second concurrent selection, staggered departures, 64 mounts, motion fallback, eight slots, three poses, landing, six items, CPU use, immunity, personal turbo, five-coin rewards, diminishing boost returns, three drift boosts, close finish and 30s cutoff.');
+console.log('PASS: automatic boarding, staggered departures, 64 mounts, motion fallback, eight slots, three poses, landing, five items, CPU use, immunity, personal turbo, decorative coins, identical kart stats, diminishing boost returns, three drift boosts, close finish and 30s cutoff.');
 
 // Optional comparison: scripted controllers sample the next bend every 150 ms.
 // Inputs are digital steering, drift and use, just like keyboard play.
