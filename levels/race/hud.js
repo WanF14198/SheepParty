@@ -6,7 +6,7 @@
   const panel='rgba(10,33,66,.89)', rim='rgba(255,255,255,.86)';
   const cars=['#ff4144','#34adff','#ffc416','#9e67ff','#1bd783','#ff73b6','#ff821d','#21e6dc'];
   const labels={ball:'发射',rocket:'冲刺',magnet:'吸附',banana:'放置',shield:'防御',reverse:'反向'};
-  const colors={ball:ice,rocket:gold,magnet:'#ffacff',banana:'#ffe343',shield:'#59ffc9',reverse:'#ff7396'};
+  const colors={ball:ice,rocket:'#ff9862',coins:gold,magnet:'#ffacff',banana:'#ffe343',shield:'#59ffc9',reverse:'#ff7396'};
   const driftColors=[white,ice,'#ffac29','#ff6ce4'];
   const font='Arial,"Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif';
   const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -87,8 +87,7 @@
     text(c,race.rank,37,30,44,gold,4,true);
     text(c,'/ '+race.cars.length,80,33,22,white,0,true);
     box(c,3,62,101,32,13,panel,rim,1.4);
-    disc(c,22,78,10,'#ef8a0a','#ffe257',2.5);
-    text(c,'★',22,79,13,'#fff8a6');
+    local(c,22,78,.5,()=>itemIcon(c,'coins'));
     text(c,race.player.bag+' / 5',67,79,19);
   }
   function progress(c,race) {
@@ -159,7 +158,10 @@
   }
 
   function itemIcon(c,kind) {
-    if(kind==='ball'){
+    if(kind==='coins'){
+      disc(c,0,0,20,'#ef8a0a','#ffe257',5);
+      text(c,'★',0,2,26,'#fff8a6');
+    }else if(kind==='ball'){
       disc(c,0,0,20,white,ink,2);
       c.save();c.clip();
       for(let j=0;j<5;j++){
@@ -274,6 +276,8 @@
     if(a.reverse>0)chip('reverse','反向',a.reverse,true);
     if(a.shield>0)chip('shield','护盾',a.shield);
     if(a.magnet>0)chip('magnet','磁铁',a.magnet);
+    if(a.coinBoost>0)chip('coins','金币',a.coinBoost);
+    if(a.rocketBoost>0)chip('rocket','火箭',a.rocketBoost);
   }
   // Match the exact charge thresholds used by the driving simulation.
   function segment(charge,i){
@@ -329,7 +333,9 @@
       text(c,speed,-17,-3,37,white,5,true);
       text(c,'km/h',45,1,15,white,3,true);
       box(c,-63,20,126,7,4,ink);
-      if(speed)box(c,-63,20,Math.min(126,speed*.86),7,4,a.boost||a.turbo?ice:gold);
+      const boosts=R.boostCount(a);
+      if(speed)box(c,-63,20,Math.min(126,speed*.86),7,4,boosts?ice:gold);
+      if(boosts>1&&!a.drift)text(c,boosts+' 重加速',0,-38,20,ice,4,true);
       if(a.drift){
         text(c,a.tier?a.tier+' 级 · 松开加速':'漂移蓄力',0,-51,20,tone,4);
         for(let i=0;i<3;i++){

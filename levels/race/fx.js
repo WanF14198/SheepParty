@@ -217,7 +217,7 @@
       function update(events) {
         if(ctx.state!=='running')return;
         const t=ctx.currentTime, speed=player.finish||race.done?0:player.v;
-        motor.src.frequency.setTargetAtTime(48+speed*3.76+(player.turbo?27:player.boost?16:0),t,.09);
+        motor.src.frequency.setTargetAtTime(48+speed*3.76+R.speedBonus(player)*2.4,t,.09);
         motor.vol.setTargetAtTime(Math.min(.126,speed*.009),t,.056);
         skid.vol.setTargetAtTime(player.drift&&speed>0 ? .155 : 0,t,.061);
         for(const {type,car,owner} of events) {

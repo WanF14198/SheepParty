@@ -230,7 +230,7 @@ function startCamera(world){
       target.set(a.x+5.5-6.8*s,a.y+1.03,a.z*(1-s)+63*s);
     }else target.set(a.x+Math.cos(yaw)*5.5,p.y+1.03+a.air*.57+(q.y-p.y)*.7,a.z-Math.sin(yaw)*5.5);
     camera.position.copy(eye);camera.lookAt(target);
-    camera.fov+=((portrait?65:58)+(a.turbo?7:a.boost?4:0)-camera.fov)*.23;
+    camera.fov+=((portrait?65:58)+R.speedBonus(a)*.65-camera.fov)*.23;
     camera.updateProjectionMatrix();
   }
   function drawCars(dt){
@@ -239,7 +239,7 @@ function startCamera(world){
       const kart=karts[a.id],disc=shadows[a.id];
       kart.root.position.set(a.x,a.y+.055,a.z);
       kart.root.rotation.set(a.pitch,a.heading,0,'YXZ');
-      kart.update(dt,a.v,a.steer,a.drift,a.boost||a.turbo,clock);
+      kart.update(dt,a.v,a.steer,a.drift,R.speedBonus(a)>0,clock);
       disc.position.set(a.x,a.y-a.air+.081,a.z);
       disc.rotation.set(-Math.PI/2+a.pitch,a.heading,0,'YXZ');disc.visible=a.air===0;
     }
@@ -247,7 +247,7 @@ function startCamera(world){
   function feedback(){
     for(const e of race.events){
       if(e.car===race.player){
-        if(e.type==='speed'&&e.kind!=='ramp')say({turbo:'氮气加速！',rocket:'火箭冲刺！',drift:(e.tier||1)+' 级小喷！',pad:'加速带！',coins:'集满五枚！',landing:'完美落地！'}[e.kind]||'冲刺！',.84);
+        if(e.type==='speed'&&e.kind!=='ramp')say({turbo:'氮气加速！',rocket:'火箭冲刺！',drift:(e.tier||1)+' 级小喷！',pad:'加速带！',coins:'集满 5 枚 · 金币加速！',landing:'完美落地！'}[e.kind]||'冲刺！',.84);
         if(e.type==='pickup')say({ball:'足球追击',rocket:'火箭冲刺',magnet:'金币磁铁',shield:'防护盾',banana:'香蕉皮',reverse:'反向弹'}[e.kind]+' · '+(motion.touch?'点击使用':'按 E 使用'));
         if(e.type==='magnet')say('磁铁吸附！');
         if(e.type==='shield')say('护盾开启！');

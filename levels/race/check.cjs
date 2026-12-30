@@ -138,12 +138,14 @@ for(let id=0;id<8;id++){
   }
   const r=new R.Heat(course,null);
   r.schedule(1,0,true);r.schedule(2,2);
+  assert.equal(R.TURBO_DURATION,1.5);assert.equal(R.TURBO_CD,6);
   const a=r.player,b=r.cars[2],launches=()=>r.events.filter(e=>e.car===a&&e.kind==='turbo').length;
   r.drive(b,{turbo:true});assert.equal(b.turboCd,0);
   a.item='shield';r.step({turbo:true});
   assert(a.turbo===R.TURBO_DURATION&&a.turboCd===R.TURBO_CD&&a.v>11*R.STEP);
   assert.equal(a.item,'shield');assert.equal(launches(),1);
-  for(let i=0;i<Math.round(R.TURBO_DURATION/R.STEP);i++)r.step({turbo:true});
+  for(let i=1;i<Math.round(R.TURBO_DURATION/R.STEP);i++)r.step({turbo:true});
+  assert(a.turbo>0);r.step({turbo:true});
   assert.equal(a.turbo,0);assert(a.turboCd>0);
   for(let i=0;i<120&&!b.started;i++)r.step({turbo:true});
   assert(b.started);
@@ -154,6 +156,47 @@ for(let id=0;id<8;id++){
   r.step({turbo:true,turboTap:true});assert.equal(launches(),2);
   a.shield=0;r.strike(a,b,'ball');assert(!a.turbo&&a.turboCd>0);
   a.turboCd=0;r.step({turboTap:true});assert(!a.turboCd&&launches()===2);
+}
+{
+  // The fifth coin works even under a rocket, with no shared timer or item cost.
+  const r=new R.Heat(course,1),a=r.player;
+  const coins=r.pickups.filter(p=>p.kind==='coin'&&!p.cut);
+  a.item='rocket';
+  for(let i=0;i<10;i++){
+    const coin=coins[i];
+    a.s=coin.s;a.l=coin.l;r.collect(a);
+    assert.equal(a.coins,i+1);assert.equal(a.bag,(i+1)%5);
+    if(i<4)assert.equal(a.coinBoost,0);
+    if(i===4){
+      assert.equal(a.coinBoost,1.28);assert.equal(a.item,'rocket');
+      r.use(a);assert.equal(a.rocketBoost,2.45);assert.equal(a.coinBoost,1.28);
+    }
+  }
+  assert.equal(r.events.filter(e=>e.kind==='coins').length,2);
+  assert.equal(a.coinBoost,1.28);assert.equal(a.rocketBoost,2.45);
+  assert.equal(a.turboCd,0);
+  // Isolate the clocks on the starting straight, out of reach of other cars.
+  a.s=course.main.marks.grid;a.l=0;a.trackBoost=0;r.drive(a,{turbo:true});
+  assert.equal(R.boostCount(a),3);assert.equal(R.speedBonus(a),13.25);
+  for(let i=0;i<77;i++)r.drive(a,{});
+  assert(!a.coinBoost&&a.turbo&&a.rocketBoost&&R.speedBonus(a)===12);
+  for(let i=0;i<13;i++)r.drive(a,{});
+  assert(!a.turbo&&a.rocketBoost&&R.speedBonus(a)===10.5);
+  a.l=20;r.bound(a);
+  assert.equal(R.speedBonus(a),0);assert(a.turboCd>0);
+}
+{
+  // Every source adds less to a combination than to a car at base speed.
+  const keys=['turbo','coinBoost','rocketBoost','boost','trackBoost'];
+  for(let mask=1;mask<1<<keys.length;mask++){
+    const active=Object.fromEntries(keys.map((key,i)=>[key,(mask>>i)&1]));
+    const bonus=R.speedBonus(active);
+    assert(bonus>0&&bonus<14);
+    for(const key of keys)if(!active[key]){
+      const gain=R.speedBonus({...active,[key]:1})-bonus;
+      assert(gain>0&&gain<R.speedBonus({[key]:1}));
+    }
+  }
 }
 {
   // Releasing a drift and firing turbo together preserve both effects.
@@ -222,7 +265,7 @@ for(let id=0;id<8;id++){
   r.drive(a,{use:true});assert.equal(r.shots.length,1);
   assert.equal(a.item,null);assert(r.shots[0].target.s<a.s);
   a.item='rocket';r.drive(a,{use:true});assert.equal(a.item,'rocket');
-  r.drive(a,{});r.drive(a,{use:true});assert(a.boost>2);
+  r.drive(a,{});r.drive(a,{use:true});assert(a.rocketBoost>2);
   a.item='magnet';r.use(a);assert.equal(a.magnet,6);
   for(let j=0;j<130;j++)r.flight();
   assert(r.cars.some(b=>b.spin>0));
@@ -276,7 +319,7 @@ for(let id=0;id<8;id++){
   assert(Math.abs(r.time-r.player.finish-30)<1e-9);
   assert.equal(r.positions()[1].id,4);
 }
-console.log('PASS: four-second concurrent selection, staggered departures, 64 mounts, motion fallback, eight slots, three poses, landing, six items, CPU use, immunity, personal turbo, three drift boosts, close finish and 30s cutoff.');
+console.log('PASS: four-second concurrent selection, staggered departures, 64 mounts, motion fallback, eight slots, three poses, landing, six items, CPU use, immunity, personal turbo, five-coin rewards, diminishing boost returns, three drift boosts, close finish and 30s cutoff.');
 
 // Optional comparison: scripted controllers sample the next bend every 150 ms.
 // Inputs are digital steering, drift and use, just like keyboard play.
