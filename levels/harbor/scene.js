@@ -13,7 +13,15 @@ function harborScene({T,scene,layout,renderer},cam){
   const icon=new Path2D(blue?'M96 12 L167 38 Q167 137 96 170 Q25 137 25 38 Z':'M91 11 L159 11 L117 75 L164 75 L49 172 L77 102 L32 102 Z');
   ctx.stroke(icon);ctx.fill(icon);ctx.strokeStyle='#fff';ctx.lineWidth=6;ctx.stroke(icon);
   if(blue){ctx.lineWidth=13;ctx.stroke(new Path2D('M60 81 L86 107 L134 54'))}
-  if(label){ctx.font='900 48px sans-serif';ctx.textAlign='center';ctx.strokeStyle='#102953';ctx.lineWidth=13;
+  if(label){
+   // Football patch, with high contrast panels even when the badge is distant.
+   ctx.save();ctx.translate(141,133);ctx.fillStyle='white';ctx.strokeStyle='#112343';ctx.lineWidth=6;
+   ctx.beginPath();ctx.arc(0,0,43,0,2*PI);ctx.fill();ctx.stroke();ctx.clip();ctx.fillStyle='#112343';
+   for(let i=0;i<5;i++){
+    ctx.rotate(2*PI/5);ctx.fill(new Path2D('M0 -18 L18 -6 L0 0 L-18 -6 Z M-15 -45 L0 -30 L15 -45 Z'));
+    ctx.lineWidth=3;ctx.stroke(new Path2D('M0 -16 L0 -34'));
+   }
+   ctx.restore();ctx.font='900 48px sans-serif';ctx.textAlign='center';ctx.strokeStyle='#102953';ctx.lineWidth=13;
    ctx.strokeText(label,96,221);ctx.fillStyle='#fff';ctx.fillText(label,96,221)}
   const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;
   const o=new T.Sprite(new T.SpriteMaterial({map,depthWrite:false}));root.add(o);return o;
@@ -32,8 +40,9 @@ function harborScene({T,scene,layout,renderer},cam){
  const arrow=mesh(new T.ConeGeometry(.32,.51,5),0xffda00);arrow.rotation.z=PI;
  const ring=mesh(new T.RingGeometry(.81,.96,32),0xffdb36);ring.rotation.x=-PI/2;
  const ramp=group(({box,bar})=>{
-  for(let j=0;j<10;j++)box(0xe89849,0,-.12-j*.24,-j-.5,6,.32,.98);
-  for(const k of [-3,3]){bar(gold,[k,1,0],[k,-1.4,-10],.1);for(const d of [0,5,10])bar(navy,[k,-d*.24,-d],[k,1-d*.24,-d],.1)}
+  const d=R.span/10;
+  for(let j=0;j<10;j++)box(j%2?0xe89849:0xf1aa56,0,-.16,-(j+.5)*d,6,.32,d-.012);
+  for(const k of [-3,3]){bar(gold,[k,1,0],[k,1,-R.span],.1);for(const z of [0,R.span/2,R.span])bar(navy,[k,0,-z],[k,1,-z],.1)}
  });ramp.position.set(0,5.4,16);
  const fans=R.fans.map(f=>{const o=group(({bar,cyl,ball})=>{
   cyl(navy,0,-.52,0,1.1,.32);cyl(gold,0,0,0,.87,1.2);cyl(0xff357f,0,.69,0,.78,.2);
@@ -73,7 +82,7 @@ function harborScene({T,scene,layout,renderer},cam){
    const k=(y*512+x)*4;img.data.set([color,color,Math.min(255,color+12),255],k);
   }
   ctx.putImageData(img,0,0);const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;
-  const o=new T.Mesh(new T.SphereGeometry(.94,40,28),new T.MeshPhongMaterial({map,shininess:8}));root.add(o);return o;
+  const o=new T.Mesh(new T.SphereGeometry(R.radius,40,28),new T.MeshPhongMaterial({map,shininess:8}));root.add(o);return o;
  }
  const ball=football();
  const smooth=v=>{const u=R.clamp(v,0,1);return u*u*(3-2*u)};
@@ -89,12 +98,13 @@ function harborScene({T,scene,layout,renderer},cam){
   const wave=smooth((u-.31)/.22);splash.position.set(f.wx,.29,-f.water);
   splash.scale.setScalar(wave*3.3);splash.material.opacity=1-wave;
  }
+ const upAxis=new T.Vector3(0,1,0),normal=new T.Vector3(),tilt=new T.Quaternion();
  const aim=new T.Vector3(),dest=new T.Vector3();let angle=0;
  function render(g,id,snap,dt){
   const p=g.players[0],t=g.t,clock=t-g.ready/60;
-  ramp.rotation.x=(1-smooth(t/30))*1.35;
-  const b=g.ball,ret=b.returning||0;
-  ball.position.set(mix(b.x,b.rx||0,smooth(ret)),6.37+sin(ret*PI)*3,-mix(b.s,b.rs||0,smooth(ret)));
+  ramp.rotation.x=R.slope(t);
+  const b=g.ball;
+  ball.position.set(b.x,5.49+R.radius,-b.s);
   ball.rotation.set(-ball.position.z*.9,ball.position.x,.28);
   fans.forEach((o,i)=>o.rotation.y=t*R.fans[i].w);
   gates.forEach((row,i)=>row.forEach((o,j)=>{
@@ -109,21 +119,35 @@ function harborScene({T,scene,layout,renderer},cam){
   items.forEach((o,i)=>{const s=R.items[i][0],u=p.taken.has(i)?smooth((t-p.taken.get(i))/.36):0;
    o.position.y=R.height(s)+1.52+.13*sin(t*3+i)+u*1.8;o.scale.set(2.18,2.72,1).multiplyScalar(1-u);
   });
-  arrow.visible=ring.visible=!p.dead&&!p.done;
+  ring.visible=!p.dead&&!p.done;
+  arrow.visible=ring.visible&&!R.items.some(([s,x],i)=>!p.taken.has(i)&&s>p.s&&s-p.s<9&&Math.abs(x-p.x)<1.5);
   for(const q of g.players){const {root:o,shadow,buoy,splash,guard,update}=sheep[(id+q.i)%8];
-   const h=R.height(q.s,q.x),y=h+q.y,thrust=sin(PI*R.clamp(q.head/.34,0,1));
+   const s=q.s,z=-R.projected(s,t),a=R.slope(t),on=s>=-16&&s<-6;
+   const dy=on?Math.tan(a):s>=240&&s<320?.18:0,dx=q.turn&&q.x>=10&&q.x<90?-.18:0;
+   const deckEdge=s<-16&&(Math.abs(s+23)>5.6||Math.abs(q.x)>17.65);
+   const hatch=s<-16&&Math.hypot(q.x+13,s+23)<2.32;
+   const h=R.height(s,q.x,t)+(hatch?.53:deckEdge?.1:dx?.12:.035),y=h+q.y,thrust=sin(PI*R.clamp(q.head/.34,0,1));
    const runout=q.done?Math.min(24-2.2*g.arrivals.indexOf(q.i),(t-q.done)*6):0;
-   o.position.set(q.x+runout+q.fx*.24*thrust,y,-q.s-q.fs*.24*thrust);
+   o.position.set(q.x+runout+q.fx*.1*thrust,y,z-q.fs*.1*thrust);
+   o.rotation.set(0,0,0);
    o.rotation.order='YXZ';o.rotation.y=q.done?-PI/2:Math.atan2(-q.fx,q.fs);
    o.rotation.x=q.dive?-1.15:q.lock?.45:-.74*thrust-.33*sin(PI*q.shot/.32);o.rotation.z=0;
-   shadow.visible=!q.dead;shadow.position.set(o.position.x,h+.08,-q.s);
+   // Align hoof plane, contact shadow and player marker to the actual incline.
+   normal.set(-dx,1,dy).normalize();tilt.setFromUnitVectors(upAxis,normal);
+   if(!q.dead){
+    if(q.y<.45)o.quaternion.premultiply(tilt);
+    if(q.y<.45)o.position.y+=.12*thrust+.06*Math.abs(dy)+.04*Math.abs(dx);
+    if(s<-16&&s>-16.85&&Math.abs(q.x)<3.7&&a>0)o.position.y+=Math.max(0,s+16.5)*Math.tan(a);
+   }
+   shadow.visible=!q.dead;shadow.position.set(o.position.x,h+.035,z);
+   shadow.rotation.set(-PI/2,0,0);shadow.quaternion.premultiply(tilt);
    buoy.visible=splash.visible=!!q.dead;
    if(q.dead)rescue(q,o,buoy,splash);
    guard.visible=!!q.shield;guard.position.copy(o.position);guard.position.y+=2.92;guard.position.x+=q.i?0:.82;
    update(clock,!q.dead&&(q.done?runout<24-2.2*g.arrivals.indexOf(q.i):Math.hypot(q.vx,q.vs)>1)?'run':'idle');
-   if(!q.i){arrow.position.set(q.x,y+3.12+.1*sin(t*5),-q.s);ring.position.copy(shadow.position);ring.position.y+=.015}
+   if(!q.i){arrow.position.set(q.x,o.position.y+3.12+.1*sin(t*5),z);ring.quaternion.copy(shadow.quaternion);ring.position.copy(shadow.position);ring.position.y+=.015}
   }
-  const anchor=sheep[id].root.position,x=X+anchor.x,z=Z+anchor.z,h=p.dead?anchor.y:R.height(p.s,p.x);
+  const anchor=sheep[id].root.position,x=X+anchor.x,z=Z+anchor.z,h=p.dead?anchor.y:R.height(p.s,p.x,t);
   const deck=1-smooth((p.s+16)/11),blend=snap?1:1-Math.exp(-dt*9);
   angle+=((p.turn?PI/2:0)-angle)*blend;
   // Look down over the hull or bridge lip while the swimmer is below it.
