@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+  <title>羊羊飞车 · 海港大竞速</title>
+  <link rel="stylesheet" href="race.css">
+</head>
+<body>
+  <canvas id="hud" hidden aria-label="按方向键或 A D 转向，空格漂移，E 使用道具"></canvas>
+  <main id="garage">
+    <section class="select">
+      <div class="tag"><b>03</b> 海港大竞速</div>
+      <h1>选择你的<span>羊仔</span></h1>
+      <div id="cards"></div>
+      <div id="actions">
+        <button id="control" type="button">按键转向</button>
+        <button id="start" type="button" class="primary">出发 <i>»</i></button>
+      </div>
+    </section>
+    <section id="preview">
+      <div id="name"></div>
+      <div id="turn" aria-label="左右拖动旋转模型"></div>
+      <div class="modes"><button data-mode="idle">站立</button><button data-mode="run">跑步</button><button data-mode="drive">驾驶</button></div>
+    </section>
+    <div class="hint" id="hint"></div>
+  </main>
+  <section id="result" hidden>
+    <div class="summary">
+      <div class="tag"><b>03</b> 海港大竞速</div>
+      <h2 id="title"></h2>
+      <div id="score"></div>
+      <ol id="ranking"></ol>
+      <div id="actions2"><button id="back">换只羊</button><button class="primary" id="again">再来一场 <i>»</i></button></div>
+    </div>
+  </section>
+  <!-- Local B-side entry. Reuse the original scene assembly, with the race camera. -->
+  <script src="../../vendor/three.min.js"></script>
+  <script src="../../shared/geometry.js"></script>
+  <script src="../../shared/models.js"></script>
+  <script src="../../shared/environment.js"></script>
+  <script src="../submarine.js"></script>
+  <script src="../boardwalk.js"></script>
+  <script src="../race-preview.js"></script>
+  <script>window.SheepRace={playable:true}</script>
+  <script src="sheep.js"></script>
+  <script src="karts.js"></script>
+  <script src="motion.js"></script>
+  <script src="race.js"></script>
+  <script src="hud.js"></script>
+  <script src="fx.js"></script>
+  <script src="garage.js"></script>
+  <script src="play.js"></script>
+  <script src="../../main.js"></script>
+</body>
+</html>
