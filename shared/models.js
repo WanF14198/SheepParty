@@ -13,11 +13,40 @@ function createModels(geometry, seed) {
   function tree(x,z,c=0x67ba37){cyl(wood,x,5,z,.39,4);for(let j=0;j<6;j++)rock(c,x+Math.sin(j*1.26)*1.42,7+rnd()*1.65,z+Math.cos(j*1.26)*1.42,2.05,2,2.05,j)}
 
   function sailboat(x,z,c) {
-   ball(c,x,.52,z,2.1,1.35,4.38);ball(white,x,1,z,2.15,1,4.42);ball(wood,x,1.59,z,1.8,.54,3.64);cyl(navy,x,5.2,z,.106,7.4);
-   for(let i=0;i<12;i++){let w=(12-i)*.23;box(white,x,2.6+i*.5,z+w/2+.15,.11,.51,w);box(c,x,2.6+i*.5,z-w*.43-.17,.11,.51,w*.86)}
+    ball(c,x,.46,z,2.12,1.34,4.38);
+    ball(white,x,.98,z,2.13,.97,4.39);
+    ball(wood,x,1.43,z,1.86,.61,3.92);
+    cyl(navy,x,5.36,z,.102,8.14);
+    put('sail',white,x,2.32,z+.08,1.85,6.56,3.35);
+    put('sail',c,x,2.34,z-.14,1.62,5.72,3.04,pi);
+    put('sail',red,x,9.06,z,.54,.8,1.77,pi/2);
+    bar(wood,[x,2.3,z-3.2],[x,2.3,z+3.46],.09);
+    for(const i of [-1,1]) {
+      bar(navy,[x,8.96,z],[x,1.64,z+i*3.74],.035);
+      for(const j of [-1,0,1]) cyl(navy,x+i*(2.01-.14*j*j),1.13,z+j*1.58,.23,.14,0,0,pi/2);
+    }
   }
 
-  function lighthouse(x,z) {rock(0x947661,x,0,z,9,4,8);cyl(0x78c54a,x,3.35,z,6.1,.83);for(let j=0;j<5;j++)cyl(j%2?red:white,x,5.2+j*3,z,3.25-j*.22,3);cyl(navy,x,18.8,z,3.25,.57);cyl(gold,x,20.4,z,1.86,2.8);put('cone',red,x,22.82,z,3,2.56,3);ball(gold,x,24.27,z,.42,.52,.42)}
+  function lighthouse(x,z) {
+    rock(0x947661,x,0,z,9,4,8);cyl(0x78c54a,x,3.35,z,6.1,.83);
+    for(let j=0;j<5;j++) {
+      const r=3.25-j*.22;
+      cyl(j%2?red:white,x,5.2+j*3,z,r,3);
+      for(const k of [-1,1]) {
+        box(navy,x,5.2+j*3,z+k*r,.81,1.37,.18);
+        box(0x75dfff,x,5.2+j*3,z+k*(r+.105),.56,1.11,.08);
+      }
+    }
+    cyl(navy,x,18.8,z,3.25,.57);cyl(0xffdf79,x,20.4,z,1.86,2.8);
+    for(let j=0;j<12;j++) {
+      const a=j*pi/6;
+      cyl(navy,x+3*Math.cos(a),19.66,z+3*Math.sin(a),.067,1.32);
+      if(j%2) cyl(navy,x+1.85*Math.cos(a),20.46,z+1.85*Math.sin(a),.11,2.82);
+    }
+    put('ring',navy,x,20.29,z,3,3,.93,0,pi/2);
+    cyl(navy,x,21.74,z,2.58,.32);
+    put('cone',red,x,23.15,z,3,2.75,3);ball(gold,x,24.62,z,.42,.52,.42);
+  }
 
   function house(x,z,a){let h=6+rnd()*5,c=pick([0xee593b,0x297ba1,0x008888,0xf58b27]),wall=pick([0xffcd79,0xffede0,0xff976d,0x94e3cd]);function block(col,u,y,v,w,b,d,r=0){box(col,x+u*Math.cos(a)+v*Math.sin(a),y,z-u*Math.sin(a)+v*Math.cos(a),w,b,d,a,r)}
    block(wall,0,3+h/2,0,8,h,7);block(wood,0,3.3,0,8.3,.65,7.3);block(white,0,h+3,0,8.7,.6,7.6);
