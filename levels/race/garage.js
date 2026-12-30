@@ -39,18 +39,25 @@
     let id=0,mode='idle',angle=Math.PI-.32,drag=null;
     const modes=[...panel.querySelectorAll('[data-mode]')];
     for(const b of modes)b.onclick=()=>{mode=b.dataset.mode;select(id)};
+    let order=1;
+    const ranks=[...$('order').querySelectorAll('button')];
+    for(const button of ranks)button.onclick=()=>{
+      order=Number(button.dataset.rank);
+      ranks.forEach(b=>b.setAttribute('aria-pressed',b===button));
+    };
     function mount(i) {
       const model=drivers[i].root;
-      model.rotation.y=0;model.scale.setScalar(.86);
-      karts[i].seat.add(model);
+      model.position.set(0,0,0);model.rotation.set(0,0,0);
+      karts[i].setDriver(drivers[i]);
     }
     function select(i) {
-      actor.clear();mount(id);
+      actor.clear();karts[id].setDriver(null);
       id=(i+8)%8;
       const drive=mode==='drive';
-      if(drive) actor.add(karts[id].root);
+      if(drive){mount(id);actor.add(karts[id].root)}
       else {
         const body=drivers[id].root;
+        body.rotation.set(0,0,0);body.position.set(0,0,0);
         body.scale.setScalar(1);actor.add(body);
       }
       angle=Math.PI-(drive?.64:.27);
@@ -71,11 +78,12 @@
     turn.onpointermove=e=>{if(drag)angle=drag.a+(e.clientX-drag.x)*.014};
     turn.onpointerup=turn.onpointercancel=turn.onlostpointercapture=()=>{drag=null};
     function show(){
+      for(const kart of karts)kart.setDriver(null);
       panel.hidden=false;pedestal.visible=true;control();select(id);
     }
     function hide(){
       panel.hidden=true;pedestal.visible=false;actor.clear();
-      for(let i=0;i<8;i++)mount(i);
+      for(const kart of karts)kart.setDriver(null);
       camera.clearViewOffset();
     }
     function update(dt,t){
@@ -94,6 +102,6 @@
       camera.setViewOffset(w,h,w*.5-rect.left-rect.width*.5,h*.5-rect.top-rect.height*.5,w,h);
     }
     show();
-    return {show,hide,select,update,get id(){return id}};
+    return {show,hide,select,update,get id(){return id},get order(){return order}};
   };
 })(window.SheepRace);

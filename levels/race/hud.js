@@ -5,8 +5,9 @@
   const PI=Math.PI, tau=2*PI, ink='#102342', white='#fffdf1', gold='#ffda4d', ice='#60f4ff';
   const panel='rgba(10,33,66,.89)', rim='rgba(255,255,255,.86)';
   const cars=['#ff4144','#34adff','#ffc416','#9e67ff','#1bd783','#ff73b6','#ff821d','#21e6dc'];
-  const labels={ball:'发射',rocket:'冲刺',magnet:'吸附'};
-  const colors={ball:ice,rocket:gold,magnet:'#ffacff'};
+  const labels={ball:'发射',rocket:'冲刺',magnet:'吸附',banana:'放置',shield:'防御',reverse:'反向'};
+  const colors={ball:ice,rocket:gold,magnet:'#ffacff',banana:'#ffe343',shield:'#59ffc9',reverse:'#ff7396'};
+  const driftColors=[white,ice,'#ffac29','#ff6ce4'];
   const font='Arial,"Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif';
   const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 
@@ -173,6 +174,23 @@
       c.lineTo(-7,12);c.quadraticCurveTo(-13,-9,0,-23);color(c,white,ink,2);
       line(c,[[0,-22],[6,-11],[-6,-11]],'#ff4141');
       disc(c,0,-2,4.8,ice,ink,1.8);c.restore();
+    }else if(kind==='banana'){
+      line(c,[[-2,-14],[4,-13],[3,-3],[11,7],[22,6],[17,14],[10,13],[2,8],
+        [6,17],[-3,22],[-8,20],[-3,12],[-6,6],[-13,10],[-21,8],[-24,1],
+        [-15,3],[-7,-4]],gold,ink,2);
+      line(c,[[-5,-14],[4,-12],[6,-18],[-2,-21]],'#ffe19a',ink,2);
+      line(c,[[-1,-7],[-1,0],[7,8],[13,10]],null,'#fff8be',3);
+    }else if(kind==='shield'){
+      line(c,[[0,-22],[18,-15],[16,5],[10,14],[0,21],[-10,14],[-16,5],[-18,-15]],
+        '#159e90',white,2);
+      line(c,[[-1,-18],[14,-12],[12,3],[8,10],[-1,17]],colors.shield);
+      line(c,[[-2,-12],[8,-12],[1,-1],[7,-1],[-6,14],[-2,3],[-8,3]],white,ink,1.6);
+    }else if(kind==='reverse'){
+      disc(c,0,0,20,'#f3356a',white,2);
+      for(let i=0;i<2;i++){
+        line(c,[[-13,-4],[3,-4],[3,0],[14,-6],[3,-14],[3,-9],[-13,-9]],white);
+        c.rotate(PI);
+      }
     }else{
       c.save();c.rotate(.4);c.lineCap='butt';
       c.beginPath();c.moveTo(-13,-16);c.lineTo(-13,2);
@@ -193,7 +211,7 @@
     box(c,-29-w,-24,w,22,6,ink,rim,1.5);
     text(c,s,-29-w/2,-12,14);
   }
-  function steering(c,b,pad){
+  function steering(c,b,pad,reversed){
     if(pad.tilt){
       circleButton(c,b.center,false,panel,rim,()=>{
         local(c,10*pad.steer,-10,1,()=>{
@@ -211,20 +229,55 @@
       });
     }else for(const sign of [-1,1]){
       const held=sign*pad.steer>.05;
-      circleButton(c,sign<0?b.left:b.right,held,held?'#168cfe':panel,rim,()=>{
-        c.scale(sign,1);
+      circleButton(c,sign<0?b.left:b.right,held,reversed?(held?'#ff285a':'#881735'):held?'#168cfe':panel,rim,()=>{
+        c.scale(reversed?-sign:sign,1);
         line(c,[[23,0],[1,-20],[1,-9],[-19,-9],[-19,9],[1,9],[1,20]],white,ink,2);
       });
     }
   }
+  function effects(c,race){
+    const a=race.player;
+    if(a.finish||race.done)return;
+    let y=117;
+    const chip=(kind,label,sec,danger=false)=>{
+      const accent=colors[kind];
+      box(c,0,y-15,126,31,11,danger?'#a80d39':panel,danger?white:accent,1.7);
+      local(c,17,y,.54,()=>itemIcon(c,kind));
+      text(c,label,sec?53:77,y+1,17);
+      if(sec)text(c,Math.ceil(sec*10)/10+'s',96,y+1,16,danger?white:accent);
+      y+=36;
+    };
+    const shot=race.shots.find(f=>f.target===a);
+    if(shot&&!a.shield&&!a.immune){
+      chip(shot.kind,a.item==='shield'?'快开护盾':shot.kind==='reverse'?'反向来袭':'足球来袭',0,true);
+    }
+    if(a.reverse>0)chip('reverse','反向',a.reverse,true);
+    if(a.shield>0)chip('shield','护盾',a.shield);
+    if(a.magnet>0)chip('magnet','磁铁',a.magnet);
+  }
+  // Match the exact charge thresholds used by the driving simulation.
+  function segment(charge,i){
+    const start=i===0?0:i===1?.34:.67;
+    return clamp((charge-start)/(i===0?.34:.33),0,1);
+  }
   function controls(c,w,h,u,race,pad){
     const b=buttons(w,h,pad),a=race.player;
-    const ready=a.charge>=.46, tone=ready?ice:gold;
-    if(pad.touch)steering(c,b,pad);
+    const tone=driftColors[a.tier];
+    if(pad.touch)steering(c,b,pad,a.reverse>0);
     circleButton(c,b.drift,pad.drift,pad.drift?'#ff8616':'#f94425f2',white,()=>{
-      if(a.charge>0){
-        c.beginPath();c.arc(0,0,43,-PI/2,tau*a.charge-PI/2);
-        color(c,null,tone,7);
+      if(a.drift){
+        c.lineCap='butt';
+        for(let i=0;i<3;i++){
+          const begin=-PI/2+i*tau/3+.047, span=tau/3-.094;
+          const charge=segment(a.charge,i);
+          c.beginPath();c.arc(0,0,43,begin,begin+span);
+          color(c,null,ink,9);
+          if(charge){
+            c.beginPath();c.arc(0,0,43,begin,begin+span*charge);
+            color(c,null,driftColors[i+1],6.3);
+          }
+        }
+        c.lineCap='round';
       }
       for(const d of [-1,1]){
         const x=d*8;
@@ -245,22 +298,25 @@
       }
       if(!pad.touch)key(c,'E',23);
     });
-    if(a.magnet>0)local(c,b.use.x-b.use.r*(pad.touch?1.05:1.28),b.use.y,b.use.r/40,()=>{
-      box(c,-66,-15,64,30,11,'#431875ed',colors.magnet,1.4);
-      text(c,'磁铁 '+Math.ceil(a.magnet)+'s',-34,1,14);
-    });
     const edge=pad.touch?(b.right||b.keys):null;
     const left=edge?edge.x+edge.r+5:0;
     const right=b.drift.x-b.drift.r-5;
     const k=Math.min(u,(right-left)/145);
     const cx=clamp(w/2,left+71*k,right-71*k);
-    local(c,cx,h-38*k-safeArea(w,h).bottom,k,()=>{
+    local(c,cx,h-34*k-safeArea(w,h).bottom,k,()=>{
       const speed=Math.max(0,Math.round(a.v*3.6));
       text(c,speed,-17,-3,37,white,5,true);
       text(c,'km/h',45,1,15,white,3,true);
       box(c,-63,20,126,7,4,ink);
       if(speed)box(c,-63,20,Math.min(126,speed*.86),7,4,a.boost?ice:gold);
-      if(a.drift)text(c,ready?'松开加速！':'漂移蓄力',0,-44,21,tone,4);
+      if(a.drift){
+        text(c,a.tier?a.tier+' 级 · 松开加速':'漂移蓄力',0,-51,20,tone,4);
+        for(let i=0;i<3;i++){
+          const x=-66+i*45,charge=segment(a.charge,i);
+          box(c,x,-38,41,8,3,ink,rim,1);
+          if(charge)box(c,x+1,-37,39*charge,6,2,driftColors[i+1]);
+        }
+      }
     });
   }
 
@@ -272,6 +328,7 @@
     c.textBaseline='middle';c.textAlign='center';c.lineJoin=c.lineCap='round';
     c.save();c.translate(0,safe.top);
     local(c,safe.x+13*u,13*u,u,()=>rank(c,race));
+    local(c,safe.x+13*u,13*u,u,()=>effects(c,race));
     local(c,w/2,13*u,u,()=>progress(c,race));
     minimap(c,w-safe.x,u,race);
     c.restore();

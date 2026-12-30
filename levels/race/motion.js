@@ -30,12 +30,12 @@ class Motion {
       if(value===null)return;
       if(this.raw===null){this.center=value;this.cal=.22;this.total=value;this.n=1}
       else if(this.cal>0){this.total+=value;this.n++;this.center=this.total/this.n}
-      this.raw=value;this.wait=0
+      this.raw=value;this.silence=0
     }
   }
   rezero(angle,delay=0){
     this.angle=angle;this.settle=delay;this.pending=null;this.wait=2.15+delay;
-    this.raw=null;this.filtered=0;this.output=0;this.cal=0
+    this.raw=null;this.filtered=0;this.output=0;this.cal=0;this.silence=0
   }
   stop(){
     window.removeEventListener('deviceorientation',this.sample);
@@ -82,6 +82,15 @@ class Motion {
       return
     }
     if(this.cal>0){this.cal-=dt;return}
+    // Some devices stop dispatching while motionless. Don't abandon a neutral
+    // reading, but never keep steering on a stale tilt indefinitely.
+    this.silence+=dt;
+    if(this.silence>.85 && Math.abs(this.raw-this.center)>2.8){
+      this.filtered*=Math.exp(-dt*10);
+      this.output=Math.abs(this.filtered)<.01?0:this.filtered;
+      if(this.silence>=2.15)this.fail('体感信号中断');
+      return
+    }
     const delta=this.raw-this.center;
     // Suppress small shakes, then blend towards full lock at 23 degrees.
     const value=Math.sign(delta)*Math.min(1,Math.max(0,(Math.abs(delta)-2.8)/20.2));
