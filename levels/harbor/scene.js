@@ -1,15 +1,33 @@
 'use strict';
 function harborScene({T,scene,layout,renderer},cam){
  const R=HarborPlay,{sin,cos,PI}=Math,X=layout.deckX,Z=layout.walk.startZ;
- const root=new T.Group();root.position.set(X,0,Z);scene.add(root);
+ const root=new T.Group();root.name='harborActors';root.position.set(X,0,Z);scene.add(root);
  const gold=0xffc527,navy=0x193859,white=0xfff2d6;
  function group(draw){const o=new T.Group(),m=createGeometry(T,o);draw(m);m.flush();o.children.forEach(c=>c.castShadow=false);root.add(o);return o}
  function mesh(geom,c,opacity=1){const o=new T.Mesh(geom,new T.MeshBasicMaterial({color:c,transparent:opacity<1,opacity,depthWrite:opacity===1}));root.add(o);return o}
+ // Camera-facing badges keep the symbol and name legible even at low angles.
+ function badge(blue,label){
+  const c=document.createElement('canvas');c.width=192;c.height=240;
+  const ctx=c.getContext('2d');ctx.lineJoin='round';
+  ctx.fillStyle=blue?'#027edc':'#ff9c00';ctx.strokeStyle='#142950';ctx.lineWidth=14;
+  const icon=new Path2D(blue?'M96 12 L167 38 Q167 137 96 170 Q25 137 25 38 Z':'M91 11 L159 11 L117 75 L164 75 L49 172 L77 102 L32 102 Z');
+  ctx.stroke(icon);ctx.fill(icon);ctx.strokeStyle='#fff';ctx.lineWidth=6;ctx.stroke(icon);
+  if(blue){ctx.lineWidth=13;ctx.stroke(new Path2D('M60 81 L86 107 L134 54'))}
+  if(label){ctx.font='900 48px sans-serif';ctx.textAlign='center';ctx.strokeStyle='#102953';ctx.lineWidth=13;
+   ctx.strokeText(label,96,221);ctx.fillStyle='#fff';ctx.fillText(label,96,221)}
+  const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;
+  const o=new T.Sprite(new T.SpriteMaterial({map,depthWrite:false}));root.add(o);return o;
+ }
  const sheep=Array.from({length:8},(_,i)=>{
   const model=SheepRace.makeSheep(T,i);root.add(model.root);
   const shadow=mesh(new T.CircleGeometry(.78,24),0x112343,.34);shadow.rotation.x=-PI/2;
-  const bubble=mesh(new T.SphereGeometry(1.49,18,12),0x43eaff,.34);
-  return {...model,shadow,bubble};
+  const buoy=group(({bar})=>{for(let j=0;j<32;j++){
+   const at=a=>[1.12*cos(a*PI/16),0,1.12*sin(a*PI/16)];
+   bar(j%8<3?0xffffff:0xff4621,at(j),at(j+1),.24);
+  }});
+  const splash=mesh(new T.RingGeometry(.82,1,32),0xffffff,.9);splash.rotation.x=-PI/2;
+  const guard=badge(true,'');guard.scale.set(1.12,1.4,1);
+  return {...model,shadow,buoy,splash,guard};
  });
  const arrow=mesh(new T.ConeGeometry(.32,.51,5),0xffda00);arrow.rotation.z=PI;
  const ring=mesh(new T.RingGeometry(.81,.96,32),0xffdb36);ring.rotation.x=-PI/2;
@@ -31,41 +49,89 @@ function harborScene({T,scene,layout,renderer},cam){
   if(i%2){cyl(0xc57b37,0,0,0,1.52,3.64,0,0,PI/2);for(let j=0;j<14;j++){const a=j*PI/7;box(j%2?0xb7662d:0xdf9343,0,-1.49*sin(a),1.49*cos(a),3.55,.64,.21,0,a)}for(const k of [-1,1])cyl(navy,k*1.28,0,0,1.66,.31,0,0,PI/2)}
   else rock(i%4?0x90736a:0xb18769,0,0,0,1.68,1.7,1.68,i,.4);
  }));
- const items=R.items.map(([s,x,b])=>{const o=group(({ball,ring})=>{ball(b?0x159fff:gold,0,0,0,.55,.55,.55);ring(white,0,0,0,.65,0,.7)});o.position.set(x,0,-s);return o});
- const ball=group(({ball})=>{ball(white,0,0,0,.72,.72,.72);for(const k of [-1,1])for(let j=0;j<3;j++){const v=[0,0,0];v[j]=.56*k;ball(0x1e2841,...v,.28,.28,.28)}});
+ const items=R.items.map(([s,x,b])=>{const o=badge(b,b?'护盾':'加速');o.position.set(x,0,-s);return o});
+ // Truncated icosahedron panel layout: 12 black pentagons and 20 white hexagons.
+ function football(){
+  const c=document.createElement('canvas');c.width=512;c.height=256;
+  const ctx=c.getContext('2d'),img=ctx.createImageData(512,256),verts=[],faces=[];
+  const geo=new T.IcosahedronGeometry(1),attr=geo.attributes.position;
+  for(let i=0;i<attr.count;i+=3){
+   const center=new T.Vector3();
+   for(let j=i;j<i+3;j++){
+    const v=new T.Vector3().fromBufferAttribute(attr,j);center.add(v);
+    if(!verts.some(w=>w.distanceTo(v)<.001))verts.push(v);
+   }
+   faces.push(center.normalize());
+  }
+  geo.dispose();const n=new T.Vector3();
+  for(let y=0;y<256;y++)for(let x=0;x<512;x++){
+   const a=PI*(x+.5)/256,b=PI*(y+.5)/256;n.set(-cos(a)*sin(b),cos(b),sin(a)*sin(b));
+   let first=-2,second=-2,corner=-2;
+   for(const v of verts)corner=Math.max(corner,v.dot(n));
+   for(const v of faces){const d=v.dot(n);if(d>first){second=first;first=d}else second=Math.max(d,second)}
+   const color=corner>first*1.042?16:first-second<.012?125:255;
+   const k=(y*512+x)*4;img.data.set([color,color,Math.min(255,color+12),255],k);
+  }
+  ctx.putImageData(img,0,0);const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;
+  const o=new T.Mesh(new T.SphereGeometry(.94,40,28),new T.MeshPhongMaterial({map,shininess:8}));root.add(o);return o;
+ }
+ const ball=football();
+ const smooth=v=>{const u=R.clamp(v,0,1);return u*u*(3-2*u)};
+ const mix=(a,b,t)=>a+(b-a)*t;
+ function rescue(q,o,buoy,splash){
+  const f=q.fall,u=1-q.dead/138,drop=smooth((u-.15)/.21),out=smooth(u/.21);
+  const lift=smooth((u-.41)/.19),back=smooth((u-.55)/.34),land=smooth((u-.85)/.15);
+  const h=R.height(f.ts,f.tx),peak=Math.max(h,f.h)+4;
+  const y=mix(mix(mix(f.h+sin(out*PI)*1.25,-.45,drop),peak,lift),h,land);
+  o.position.set(mix(mix(f.x,f.wx,out),f.tx,back),y,-mix(mix(f.s,f.water,out),f.ts,back));
+  o.rotation.x=-.47*sin(drop*PI);buoy.position.copy(o.position);buoy.position.y+=.75;
+  buoy.scale.setScalar(smooth((u-.32)/.09)*(1-land));
+  const wave=smooth((u-.31)/.22);splash.position.set(f.wx,.29,-f.water);
+  splash.scale.setScalar(wave*3.3);splash.material.opacity=1-wave;
+ }
  const aim=new T.Vector3(),dest=new T.Vector3();let angle=0;
- function render(g,id,menu,snap,dt){
-  const p=g.players[0],t=g.t,clock=menu?performance.now()/1000:t;
-  const close=(s,d=75)=>!menu&&s>p.s-1&&s<p.s+d;
-  ramp.visible=!menu; ramp.rotation.x=(1-R.clamp((t-30)/.75,0,1))*1.35;
-  ball.visible=!menu&&t<30;ball.position.set(g.ball.x,6.17,-g.ball.s);ball.rotation.x=-g.ball.s;
-  fans.forEach((o,i)=>{o.visible=close(R.fans[i].s+8);o.rotation.y=t*R.fans[i].w});
-  gates.forEach((row,i)=>row.forEach((o,j)=>{const d=g.rows[i][j];o.visible=close(R.doors[i])&&!(d.seen&&d.good);o.scale.y=d.seen?.88:1;o.children.forEach(m=>m.material.color.setHex(d.seen?0x722e44:0xffffff))}));
-  hammers.forEach((o,i)=>{o.visible=close(R.swings[i]);o.rotation.z=R.swing(R.swings[i],t)});
-  rocks.forEach((o,i)=>{const b=g.rocks[i];o.visible=close(b.s);if(o.visible){o.position.set(b.x,R.height(b.s)+1.65,-b.s);o.rotation.x=t*5}});
-  items.forEach((o,i)=>{const s=R.items[i][0];o.visible=close(s)&&!p.taken.has(i);o.position.y=R.height(s)+1.25+.22*sin(t*3+i);o.rotation.y=t*3});
-  arrow.visible=ring.visible=!menu&&!p.dead&&!p.done;
-  for(const q of g.players){const {root:o,shadow,bubble,update}=sheep[(id+q.i)%8];
-   const visible=!q.done&&(!menu||!q.i)&&Math.hypot(p.s-q.s,p.x-q.x)<80;
-   o.visible=visible;shadow.visible=visible&&!q.dead;bubble.visible=visible&&!menu&&!!(q.dead||q.shield||q.safe);
-   if(!visible)continue;
-   const h=R.height(q.s,q.x),y=q.dead?h+1.7*sin(q.dead*PI/48):h+q.y;
-   o.position.set(q.x,y,-q.s);o.rotation.order='YXZ';o.rotation.y=menu?PI+.38*sin(clock):Math.atan2(-q.fx,q.fs);
-   o.rotation.x=q.dive?-1.15:q.lock?.45:0;o.rotation.z=q.cd>.61?sin(q.cd*14)*.55:0;
-   shadow.position.set(q.x,h+.08,-q.s);bubble.position.copy(o.position);bubble.position.y+=1.08;
-   update(clock,!menu&&Math.hypot(q.vx,q.vs)>1?'run':'idle');
+ function render(g,id,snap,dt){
+  const p=g.players[0],t=g.t,clock=t-g.ready/60;
+  ramp.rotation.x=(1-smooth(t/30))*1.35;
+  const b=g.ball,ret=b.returning||0;
+  ball.position.set(mix(b.x,b.rx||0,smooth(ret)),6.37+sin(ret*PI)*3,-mix(b.s,b.rs||0,smooth(ret)));
+  ball.rotation.set(-ball.position.z*.9,ball.position.x,.28);
+  fans.forEach((o,i)=>o.rotation.y=t*R.fans[i].w);
+  gates.forEach((row,i)=>row.forEach((o,j)=>{
+   const d=g.rows[i][j],u=d.seen?smooth((t-d.at)/.32):0;
+   o.scale.y=d.good?1-u:1-.1*u;o.position.y=3+2.18*o.scale.y;
+   o.children.forEach(m=>m.material.color.setHex(d.seen&&!d.good?0x722e44:0xffffff));
+  }));
+  hammers.forEach((o,i)=>o.rotation.z=R.swing(R.swings[i],t));
+  rocks.forEach((o,i)=>{const b=g.rocks[i],s=b.s??324;
+   o.position.set(b.x||0,R.height(s)+1.65-3.7*(1-smooth((s-234)/5)*smooth((324-s)/5)),-s);o.rotation.x=t*5;
+  });
+  items.forEach((o,i)=>{const s=R.items[i][0],u=p.taken.has(i)?smooth((t-p.taken.get(i))/.36):0;
+   o.position.y=R.height(s)+1.52+.13*sin(t*3+i)+u*1.8;o.scale.set(2.18,2.72,1).multiplyScalar(1-u);
+  });
+  arrow.visible=ring.visible=!p.dead&&!p.done;
+  for(const q of g.players){const {root:o,shadow,buoy,splash,guard,update}=sheep[(id+q.i)%8];
+   const h=R.height(q.s,q.x),y=h+q.y,thrust=sin(PI*R.clamp(q.head/.34,0,1));
+   const runout=q.done?Math.min(24-2.2*g.arrivals.indexOf(q.i),(t-q.done)*6):0;
+   o.position.set(q.x+runout+q.fx*.24*thrust,y,-q.s-q.fs*.24*thrust);
+   o.rotation.order='YXZ';o.rotation.y=q.done?-PI/2:Math.atan2(-q.fx,q.fs);
+   o.rotation.x=q.dive?-1.15:q.lock?.45:-.74*thrust-.33*sin(PI*q.shot/.32);o.rotation.z=0;
+   shadow.visible=!q.dead;shadow.position.set(o.position.x,h+.08,-q.s);
+   buoy.visible=splash.visible=!!q.dead;
+   if(q.dead)rescue(q,o,buoy,splash);
+   guard.visible=!!q.shield;guard.position.copy(o.position);guard.position.y+=2.92;guard.position.x+=q.i?0:.82;
+   update(clock,!q.dead&&(q.done?runout<24-2.2*g.arrivals.indexOf(q.i):Math.hypot(q.vx,q.vs)>1)?'run':'idle');
    if(!q.i){arrow.position.set(q.x,y+3.12+.1*sin(t*5),-q.s);ring.position.copy(shadow.position);ring.position.y+=.015}
   }
-  const x=X+p.x,z=Z-p.s,h=R.height(p.s,p.x);
-  if(menu){cam.position.set(x,7.1,z+4.8);aim.set(x-1.22*cam.aspect,6.65,z);angle=0}
-  else {
-   const deck=p.s<-10,blend=snap?1:1-Math.exp(-dt*9);
-   angle+=((p.turn?PI/2:0)-angle)*blend;
-   const follow=deck?12:8.7,up=deck?14:5.7;
-   dest.set(x-follow*sin(angle),h+up+Math.max(0,p.y)*.52,z+follow*cos(angle));
-   cam.position.lerp(dest,blend);
-   dest.set(x+sin(angle)*3,h+1.55+Math.max(0,p.y)*.42,z-cos(angle)*(deck?1:3));aim.lerp(dest,blend);
-  }
+  const anchor=sheep[id].root.position,x=X+anchor.x,z=Z+anchor.z,h=p.dead?anchor.y:R.height(p.s,p.x);
+  const deck=1-smooth((p.s+16)/11),blend=snap?1:1-Math.exp(-dt*9);
+  angle+=((p.turn?PI/2:0)-angle)*blend;
+  // Look down over the hull or bridge lip while the swimmer is below it.
+  const water=p.dead?smooth((138-p.dead)/34)*smooth((p.dead-52)/24):0;
+  const follow=mix(mix(8.7,12,deck),1.5,water),up=mix(mix(5.7,14,deck),14,water),jump=p.dead?0:Math.max(0,p.y);
+  dest.set(x-follow*sin(angle),h+up+jump*.52,z+follow*cos(angle));
+  cam.position.lerp(dest,blend);
+  dest.set(x+sin(angle)*3,h+1.55+jump*.42,z-cos(angle)*(3-2*deck));aim.lerp(dest,blend);
   cam.lookAt(aim);renderer.render(scene,cam);
  }
  return render;
