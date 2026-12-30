@@ -69,16 +69,39 @@
     constructor(course,id){
       this.course=course;this.branch=shortcut(course);
       this.pickups=pickups(course);this.shots=[];this.bananas=[];this.events=[];
-      this.time=0;this.done=false;this.remaining=null;this.deadline=null;this.rank=1;
+      this.staggered=id===null;
+      this.time=0;this.done=false;this.remaining=null;this.deadline=null;this.rank=this.staggered?0:1;
+      // Do not change CPU routes when the local player claims a slot mid-race.
+      this.cutSlot=this.staggered?4:(id+3)%8;
       const grid=course.main.marks.grid;
       this.cars=Array.from({length:8},(_,i)=>{
-        const a={id:i,spec:specs[i],s:grid,l:(i-3.5)*2.55,cut:false,usedCut:false,progress:0,
+        const a={id:i,spec:specs[i],startAt:this.staggered?Infinity:0,started:!this.staggered,
+          s:grid,l:(i-3.5)*2.55,cut:false,usedCut:false,progress:0,
           v:0,steer:0,yaw:0,slip:0,charge:0,drift:false,dir:0,drifts:0,
           hit:0,spin:0,spinTime:1,boost:0,coins:0,bag:0,item:null,magnet:0,held:false,
           finish:0,pad:-1,air:0,phase:0,tier:0,shield:0,reverse:0,immune:0,gotItem:0};
         this.pose(a);return a;
       });
-      this.player=this.cars[id];
+      this.player=this.staggered?null:this.cars[id];
+    }
+    // Times use a shared clock, with the first departure at t = 0.
+    schedule(slot,startAt,isPlayer=false){
+      const a=this.cars[slot];
+      if(!this.staggered||this.done||!Number.isInteger(slot)||!a||a.startAt!==Infinity||
+          !Number.isFinite(startAt)||startAt<0||(isPlayer&&this.player))return false;
+      a.startAt=startAt;
+      if(isPlayer)this.player=a;
+      if(startAt<=this.time+1e-10){
+        a.started=true;
+        // A confirmation may arrive just after this tick's integration.
+        const lag=Math.min(dt,this.time-startAt);
+        if(lag>1e-10){
+          this.drive(a,isPlayer?{}:this.bot(a),lag);
+          this.pose(a);
+        }
+        if(this.player?.started)this.rank=this.positions().indexOf(this.player)+1;
+      }
+      return true;
     }
     emit(type,car,info={}){this.events.push({type,car,...info})}
     path(a){return a.cut?this.branch:this.course.main}
@@ -99,14 +122,18 @@
       if(a.air>0)a.pitch+=.34*Math.cos((a.s-this.course.cut.marks.ramp)*Math.PI/13);
     }
     positions(){
-      return [...this.cars].sort((a,b)=>a.finish?(b.finish?a.finish-b.finish:-1):
-        b.finish?1:b.progress-a.progress||a.id-b.id);
+      return [...this.cars].sort((a,b)=>{
+        if(a.started!==b.started)return a.started?-1:1;
+        if(!a.started)return a.startAt-b.startAt||a.id-b.id;
+        if(a.finish||b.finish)return a.finish?(b.finish?a.finish-b.finish:-1):1;
+        return b.progress-a.progress||a.startAt-b.startAt||a.id-b.id;
+      });
     }
     speed(a,duration,kind,tier=0){
       a.boost=Math.max(a.boost,duration*a.spec.boost);this.emit('speed',a,{kind,tier});
     }
     use(a){
-      const kind=a.item;if(!kind||a.spin||a.finish)return;
+      const kind=a.item;if(!a.started||!kind||a.spin||a.finish)return;
       a.item=null;
       const power=a.spec.item;
       if(kind==='rocket')return this.speed(a,2.45*power,'rocket');
@@ -120,7 +147,7 @@
         this.bananas.push({...p,s,l,cut:a.cut,owner:a,age:0,life:8*power});
         this.emit('banana',a);return;
       }
-      const rivals=this.positions().filter(b=>b!==a&&!b.finish);
+      const rivals=this.positions().filter(b=>b.started&&b!==a&&!b.finish);
       const target=rivals.filter(b=>b.progress>a.progress).pop()||rivals[0];
       if(!target){this.speed(a,1.5,kind);return}
       const dist=Math.hypot(a.x-target.x,a.z-target.z);
@@ -129,7 +156,7 @@
       this.emit('kick',a);
     }
     strike(a,owner,kind){
-      if(a.finish||a.immune>0)return;
+      if(!a.started||a.finish||a.immune>0)return;
       if(a.shield>0){
         a.shield=0;a.immune=1;
         this.emit('block',a,{owner,kind});return;
@@ -150,7 +177,7 @@
         const p=this.bananas[i];
         p.age+=elapsed;
         if(p.age>=p.life){this.bananas.splice(i,1);continue}
-        const car=this.cars.find(a=>a!==p.owner&&!a.finish&&!a.air&&a.cut===p.cut&&
+        const car=this.cars.find(a=>a.started&&a!==p.owner&&!a.finish&&!a.air&&a.cut===p.cut&&
           Math.abs(a.s-p.s)<1.3&&Math.abs(a.l-p.l)<1.18);
         if(car){this.strike(car,p.owner,'banana');this.bananas.splice(i,1)}
       }
@@ -164,6 +191,7 @@
       }
     }
     collect(a){
+      if(!a.started)return;
       const pads=this.course.boosts;
       if(!a.cut)pads.forEach(([s,l],i)=>{
         if(a.pad!==i&&Math.abs(a.s-s)<2.5&&Math.abs(a.l-l)<3.38){
@@ -185,16 +213,16 @@
       }
     }
     botUse(a,bend){
-      if(!a.item||a.spin||a.finish)return false;
+      if(!a.started||!a.item||a.spin||a.finish)return false;
       const wait=this.time-a.gotItem;
       if(wait<.33+(a.id%3)*.14)return false;
       if(wait>2.35||(!a.cut&&a.s>this.course.main.marks.finish-14))return true;
       switch(a.item){
         case 'shield':return !!a.reverse||this.shots.some(s=>s.target===a);
-        case 'banana':return this.cars.some(b=>b.cut===a.cut&&b.s<a.s&&a.s-b.s<14&&Math.abs(a.l-b.l)<2.3);
+        case 'banana':return this.cars.some(b=>b.started&&b.cut===a.cut&&b.s<a.s&&a.s-b.s<14&&Math.abs(a.l-b.l)<2.3);
         case 'rocket':return !a.boost&&Math.abs(bend)<.04;
         case 'magnet':return true;
-        default:return this.cars.some(b=>b!==a&&!b.finish&&!b.immune&&b.progress>a.progress);
+        default:return this.cars.some(b=>b.started&&b!==a&&!b.finish&&!b.immune&&b.progress>a.progress);
       }
     }
     bot(a){
@@ -205,7 +233,7 @@
         if(diff>0&&diff<23&&Math.abs(goal-l)<3.5)goal=mix(goal,l,1-diff/23);
       }
       const approach=this.branch.from-a.s;
-      if(!a.cut&&a.id===(this.player.id+3)%8&&approach<28&&approach>0)goal=4.95;
+      if(!a.cut&&a.id===this.cutSlot&&approach<28&&approach>0)goal=4.95;
       if(a.cut)goal=0;
       for(const p of this.bananas)if(p.cut===a.cut&&p.s>a.s&&p.s-a.s<12&&Math.abs(goal-p.l)<1.6)
         goal=p.l>0?p.l-2:p.l+2;
@@ -223,7 +251,7 @@
       this.emit('bump',a);
     }
     contacts(a,b){
-      if(a.finish||b.finish||a.spin||b.spin||a.cut!==b.cut)return;
+      if(!a.started||!b.started||a.finish||b.finish||a.spin||b.spin||a.cut!==b.cut)return;
       const ds=b.s-a.s,dl=b.l-a.l;
       if(Math.abs(ds)>2.79||Math.abs(dl)>1.93)return;
       if(Math.abs(ds)>2&&2.8-Math.abs(ds)<1.95-Math.abs(dl)){
@@ -238,6 +266,7 @@
       }
     }
     drive(a,input,elapsed=dt) {
+      if(!a.started||elapsed<=0)return;
       if(a.finish){
         // Roll into separate lanes after the line, keeping the podium clear.
         const t=Math.min(1,(this.time-a.finish)/1.38);
@@ -306,16 +335,22 @@
         a.boost=0;a.spin=0;a.reverse=0;a.shield=0;a.magnet=0;endDrift(a);
       }
     }
-    step(input={}){
+    step(input={},maxStep=dt){
       if(this.done)return;
-      // The first finish can fall between steps, so clip only the very last step.
-      const elapsed=this.deadline===null?dt:Math.min(dt,this.deadline-this.time);
+      // A scheduled release or the final cutoff may fall inside the next tick.
+      const elapsed=Math.min(dt,Math.max(0,maxStep),this.deadline===null?dt:this.deadline-this.time);
       this.time+=elapsed;
       for(const p of this.pickups)if(!p.active&&this.time>=p.respawn)p.active=true;
-      const commands=this.cars.map(a=>a===this.player?input:this.bot(a));
-      this.cars.forEach((a,i)=>this.drive(a,commands[i],elapsed));
+      for(const a of this.cars)if(!a.started&&this.time+1e-10>=a.startAt)a.started=true;
+      const commands=this.cars.map(a=>!a.started?null:a===this.player?input:this.bot(a));
+      this.cars.forEach((a,i)=>{
+        if(!a.started)return;
+        // Integrate only the portion after the personal release time.
+        this.drive(a,commands[i],Math.min(elapsed,this.time-a.startAt));
+      });
       for(let i=0;i<8;i++)for(let j=i+1;j<8;j++)this.contacts(this.cars[i],this.cars[j]);
-      this.cars.forEach(a=>this.pose(a));this.flight(elapsed);
+      for(const a of this.cars)if(a.started)this.pose(a);
+      this.flight(elapsed);
       const order=this.positions();
       order.forEach((a,slot)=>{
         if(!a.finish||a.parkX!==undefined)return;
@@ -324,7 +359,7 @@
         this.deadline??=a.finish+30;this.emit('finish',a);
       });
       if(this.deadline!==null)this.remaining=Math.max(0,this.deadline-this.time);
-      this.rank=order.indexOf(this.player)+1;
+      this.rank=this.player?.started?order.indexOf(this.player)+1:0;
       this.done=this.remaining===0||this.cars.every(a=>a.finish);
     }
   }

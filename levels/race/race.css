@@ -22,7 +22,7 @@ h1 span{color:#ffdd43}
 #cards img{display:block;width:100%;border-radius:19%;pointer-events:none}
 #order{display:flex;align-items:center;gap:.45rem;background:#09244a9c;border-radius:2.4rem;padding:.42rem;margin-top:1.65rem;color:#fff;font-size:1.52rem}
 #order span{padding-left:.85rem;flex:1;letter-spacing:.045em}
-#order button{padding:.55rem 0;width:6.96rem;border-radius:2rem}
+#order button{padding:.55rem 0;width:6.19rem;border-radius:2rem}
 #order [aria-pressed=true]{background:#8affed;color:var(--ink)}
 #actions,#actions2{display:flex;gap:1.12rem;margin-top:1.4rem;height:5.45rem}
 #actions button,#actions2 button{flex:1;min-width:0;font-size:1.75rem;border-radius:3rem;background:#edfffc;box-shadow:inset 0 -.42rem #acdcdc,0 .32rem var(--ink);border:.18rem solid var(--ink)}

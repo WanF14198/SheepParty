@@ -147,7 +147,7 @@
         c.fillStyle=white;c.fillRect(end.x-6+i*4,end.z-17+i%2*5.5,4,5.5);
       }
       line(c,[[end.x-6,end.z-17],[end.x-6,end.z]],null,ink,2);
-      for(const a of race.cars)if(a.id!==race.player.id)
+      for(const a of race.cars)if(a.started&&a.id!==race.player.id)
         disc(c,a.x,a.z,4.6,cars[a.id],ink,1.65);
       const p=race.player;
       disc(c,p.x,p.z,8,ink,white,2);

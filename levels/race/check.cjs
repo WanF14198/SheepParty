@@ -58,6 +58,40 @@ const course=env.createCoastCourse(T,{x:-57,y:3,z:-59});
   }
 }
 {
+  // Cross at 0 and 2. The first driver locks early, the second waits until
+  // timeout. No roster, seat animation or confirmation can move either start.
+  const q=new R.GridQueue(),r=new R.Heat(course,null);
+  assert(q.arrive(0,0));assert(q.take(0,7,.35));
+  const first=r.cars[7],second=r.cars[0],grid=course.main.marks.grid;
+  r.time=-q.picks[0].deadline;
+  assert(r.schedule(7,q.startOffset(0)));
+  assert(!r.schedule(7,1));
+  for(let i=0;i<120;i++)r.step();
+  assert(q.arrive(1,2));assert(q.preview(1,0,2.5));
+  assert.equal(q.picks[1].deadline,6);assert.equal(q.startOffset(1),2);
+  for(let i=0;i<119;i++)r.step();
+  assert(!first.started&&first.s===grid);
+  r.step();assert(first.started&&!second.started&&r.player===null);
+  first.item='ball';r.use(first);assert.equal(r.shots.length,0);
+  r.strike(second,first,'ball');assert.equal(second.spin,0);
+  for(let i=0;i<120;i++)r.step();
+  assert(first.s>grid+10&&!second.started&&second.s===grid);
+  q.expire(6);assert.equal(q.seats[0],1);
+  assert(r.schedule(0,q.startOffset(1),true));
+  assert(second.started&&second.v<1e-8&&r.rank===2);
+  r.step();assert(second.s>grid);
+  // More racers can still be on the pier after both cars are underway.
+  for(let i=2;i<8;i++){
+    assert(q.arrive(i,6+i*.43));
+    assert(q.take(i,i-1,6+i*.43));
+    assert(r.schedule(i-1,q.startOffset(i)));
+  }
+  for(let i=0;i<60*80&&!r.done;i++)r.step();
+  assert(r.done&&r.cars.every(a=>a.started&&a.finish>a.startAt));
+  assert.equal(r.positions()[0].finish,Math.min(...r.cars.map(a=>a.finish)));
+  assert.equal(r.events.filter(e=>e.type==='finish').length,8);
+}
+{
   // Simulate an interrupted turn without a mobile device.
   env.navigator={maxTouchPoints:1};
   env.window.removeEventListener=()=>{};
@@ -205,7 +239,7 @@ for(let id=0;id<8;id++){
   assert(Math.abs(r.time-r.player.finish-30)<1e-9);
   assert.equal(r.positions()[1].id,4);
 }
-console.log('PASS: four-second concurrent selection, 64 mounts, motion fallback, eight slots, three poses, landing, six items, CPU use, immunity, three drift boosts, close finish and 30s cutoff.');
+console.log('PASS: four-second concurrent selection, staggered departures, 64 mounts, motion fallback, eight slots, three poses, landing, six items, CPU use, immunity, three drift boosts, close finish and 30s cutoff.');
 
 // Optional comparison: scripted controllers sample the next bend every 150 ms.
 // Inputs are digital steering, drift and use, just like keyboard play.

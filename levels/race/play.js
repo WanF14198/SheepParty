@@ -49,9 +49,9 @@ function startCamera(world){
   });
   let seats,nick='',lastRank=8,passAt=0,passText='',podium=[];
   const runnerName=a=>a===race.player&&nick?nick:drivers[seats[a.id]].root.name;
-  const grid=R.grid(world,course,drivers,karts,camera,prepareHeat);
+  const grid=R.grid(world,course,drivers,karts,camera,schedule);
   const keys=new Set(),fingers=new Map(),once=new Set();
-  let mode='garage',race,fx,clock=0,count=0,acc=0,elapsed=0,last=performance.now(),dpr=1;
+  let mode='garage',race,fx,clock=0,acc=0,elapsed=0,last=performance.now(),dpr=1;
   let usePending=false,message='',notice=0,announced=false;
   // Single-session local event stream for the standalone third stage.
   function track(name){
@@ -124,38 +124,37 @@ function startCamera(world){
     for(const kart of karts)kart.root.removeFromParent();
     group.visible=false;$('result').hidden=true;hud.hidden=true;
   }
-  function prepareHeat(slot){
-    race=new R.Heat(course,slot);
-    fx=R.makeFX(T,scene,race);
+  function schedule(slot,at,isPlayer){
+    if(!race.schedule(slot,at,isPlayer))throw new Error('Invalid car assignment');
+    if(isPlayer)fx=R.makeFX(T,scene,race);
   }
-  function countdown(){
-    camera.fov=innerWidth<innerHeight?65:58;hud.hidden=false;
-    if(motion.active)motion.resetCenter();
-    mode='count';acc=0;count=3;notice=0;announced=false;clear();
-    lastRank=8;passAt=0;passText='';
-    race.events.push({type:'tick'});
-    last=performance.now();
+  function depart(){
+    mode='race';hud.hidden=false;clear();
+    camera.fov=innerWidth<innerHeight?65:58;
+    lastRank=race.rank;passAt=0;passText='';
+    track('LevelStart');race.events.push({type:'go'});say('出发！',.71);
   }
   async function start(){
     if(mode!=='garage'&&mode!=='result')return;
     const retry=mode==='result';
     mode='prepare';leave();
     const permission=motion.enable();
-    if(retry)prepareHeat(seats.indexOf(garage.id));
     await permission;
-    if(!retry){nick=$('nick').value.trim().slice(0,8);garage.hide()}
+    if(!retry)nick=$('nick').value.trim().slice(0,8);
+    garage.hide();
     karts.forEach((k,i)=>{
       group.add(k.root);
       const p=course.main.at(course.main.marks.grid,(i-3.5)*2.55);
       const d=shadows[i];d.rotation.set(-Math.PI/2,0,0);d.position.set(p.x,p.y+.08,p.z);d.visible=true;
     });
     group.visible=true;
-    if(retry){
-      track('LevelRetry');countdown();
-    }else{
-      mode='grid';grid.begin(garage.id,garage.order);
-      last=performance.now();
-    }
+    race=new R.Heat(course,null);
+    mode='grid';acc=0;notice=0;announced=false;
+    grid.begin(garage.id,garage.order,retry?seats:null);
+    race.time=-grid.firstAt;
+    seats=grid.seats;
+    if(retry)track('LevelRetry');
+    last=performance.now();
   }
   $('start').onclick=$('again').onclick=start;
   $('back').onclick=()=>{
@@ -233,6 +232,7 @@ function startCamera(world){
   }
   function drawCars(dt){
     for(const a of race.cars){
+      if(!a.started)continue;
       const kart=karts[a.id],disc=shadows[a.id];
       kart.root.position.set(a.x,a.y+.055,a.z);
       kart.root.rotation.set(a.pitch,a.heading,0,'YXZ');
@@ -279,18 +279,28 @@ function startCamera(world){
     if(mode==='garage'||mode==='prepare'){
       if(!$('garage').hidden)garage.update(dt,clock);
       renderer.render(scene,camera);
-    }else if(mode==='grid'){
-      const occupied=grid.update(dt,clock,now);
-      renderer.render(scene,camera);
-      if(occupied){seats=occupied;countdown()}
     }else if(mode!=='result'){
       motion.update(dt);
       notice=Math.max(0,notice-dt);
-      if(mode==='count'){
-        const prev=count;count=Math.max(0,count-dt);
-        if(count===0){
-          mode='race';track('LevelStart');race.events.push({type:'go'});say('出发！',.71);
-        }else if(Math.ceil(prev)!==Math.ceil(count))race.events.push({type:'tick'});
+      // The track is live before our own departure. Later arrivals and their
+      // animations continue in the same scene after the camera starts chasing.
+      if(grid.active){
+        const targetTime=grid.update(dt,clock,now);
+        const input=mode==='race'?controls():{};
+        while(!race.done&&targetTime-race.time>=R.STEP-1e-10){
+          race.step(input);usePending=false;
+        }
+        // Respect a deadline falling between two fixed physics ticks.
+        if(race.cars.some(a=>!a.started&&a.startAt<=targetTime+1e-10)){
+          race.step(input,targetTime-race.time);
+        }
+        acc=Math.max(0,targetTime-race.time);
+        if(mode==='grid'&&grid.released)depart();
+        if(mode==='grid'){
+          drawCars(dt);race.events.length=0;
+          renderer.render(scene,camera);
+          requestAnimationFrame(frame);return;
+        }
       }else if(mode==='race'){
         const remain=course.main.marks.finish-race.player.s;
         const close=!race.player.cut&&!race.player.finish&&remain>0&&remain<4.2;
@@ -298,7 +308,9 @@ function startCamera(world){
         while(acc>=R.STEP&&!race.done){
           race.step(controls());usePending=false;acc-=R.STEP;
         }
-        if(race.time>2.5&&race.rank<lastRank&&!race.player.finish&&race.time-passAt>.97){
+      }
+      if(mode==='race'){
+        if(race.time-race.player.startAt>2.5&&race.rank<lastRank&&!race.player.finish&&race.time-passAt>.97){
           const passed=race.positions()[race.rank];
           if(passed){passText='超越 '+runnerName(passed)+'！';passAt=race.time}
         }
@@ -312,16 +324,13 @@ function startCamera(world){
       const w=innerWidth,h=innerHeight,u=Math.min(h/520,w/470);
       ctx.clearRect(0,0,w,h);
       R.hud(ctx,w,h,race,controls());
-      if(!count&&race.time<6&&!race.player.finish){
+      if(race.time-race.player.startAt<6&&!race.player.finish){
         const x=w*.5,y=h*.418+Math.sin(now*.008)*3*u;
         ctx.save();ctx.translate(x,y);ctx.scale(u,u);
         ctx.beginPath();ctx.moveTo(-11,-8);ctx.lineTo(11,-8);ctx.lineTo(0,6);ctx.closePath();
         ctx.lineWidth=3;ctx.strokeStyle='#102348';ctx.stroke();ctx.fillStyle='#57ffe3';ctx.fill();ctx.restore();
       }
-      if(count>0){
-        label(String(Math.ceil(count)),h*.38,86*u);
-        label(motion.active?'自然握住手机，左右倾斜转向':motion.touch?'按住方向转弯，松开漂移加速':'← → 转向  ·  空格漂移  ·  E 使用道具',h*.53,17*u,'#fff');
-      }else if(race.player.finish){
+      if(race.player.finish){
         label('第 '+race.rank+' 名冲线！',h*.34,35*u);
         if(!race.done)label('等待其余选手抵达',h*.44,17*u,'#fff');
       }else if(notice>0)label(message,h*.29,23*u);
