@@ -1,0 +1,234 @@
+'use strict';
+
+// B-side entry, using the same scene and renderer as the three-stage harbour.
+// The shared map viewer retains its original camera and input bindings.
+function startCamera(world){
+  const {T,renderer,scene,layout}=world,R=window.SheepRace;
+  const course=createCoastCourse(T,layout.joint);
+  const $=id=>document.getElementById(id);
+  const hud=$('hud'),ctx=hud.getContext('2d'),motion=new R.Motion();
+  const camera=new T.PerspectiveCamera(56,1,.09,1600);
+  const drivers=Array.from({length:8},(_,i)=>R.makeSheep(T,i));
+  const karts=drivers.map((d,i)=>R.makeKart(T,i,d));
+  const garage=R.garage(world,drivers,karts,camera,motion);
+  const group=new T.Group();scene.add(group);
+  const shadow=new T.CircleGeometry(1,24),dark=new T.MeshBasicMaterial({
+    color:0x112038,transparent:true,opacity:.44,depthWrite:false});
+  const shadows=karts.map(()=>{
+    const disc=new T.Mesh(shadow,dark);
+    disc.rotation.x=-Math.PI/2;disc.scale.set(1.13,1.63,1);group.add(disc);
+    return disc;
+  });
+  const keys=new Set(),fingers=new Map(),once=new Set();
+  let dirty=false,mode='garage',race,fx,clock=0,count=0,acc=0,elapsed=0,last=performance.now(),dpr=1;
+  let usePending=false,message='',notice=0,announced=false;
+  // Single-session local event stream for the standalone third stage.
+  function track(name){
+    if(name!=='LevelRetry'&&once.has(name))return;
+    once.add(name);
+    try{window.dispatchEvent(new CustomEvent('kart:level',{detail:{name,level:3}}))}catch{}
+  }
+  function resize(){
+    dirty=true;
+    dpr=Math.min(devicePixelRatio||1,1.5,1500/Math.max(innerWidth,innerHeight));
+    renderer.setPixelRatio(dpr);renderer.setSize(innerWidth,innerHeight);
+    camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+    hud.width=Math.round(innerWidth*dpr);hud.height=Math.round(innerHeight*dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+  }
+  resize();addEventListener('resize',resize);
+  function clear(){keys.clear();fingers.clear();usePending=false}
+  addEventListener('blur',clear);
+  document.addEventListener('visibilitychange',()=>{clear();last=performance.now()});
+  function say(text,seconds=1.15){message=text;notice=seconds}
+  function controls(){
+    const held=(key,...codes)=>[...fingers.values()].includes(key)||codes.some(k=>keys.has(k));
+    const steer=+held('right','ArrowRight','KeyD')-held('left','ArrowLeft','KeyA');
+    return {touch:motion.touch,tilt:motion.active,calibrating:motion.raw===null||motion.cal>0,
+      steer:steer||motion.output,drift:held('drift','Space','ShiftLeft','ShiftRight'),
+      use:usePending||held('use','KeyE')};
+  }
+  function hit(e){
+    const b=R.buttons(innerWidth,innerHeight,controls());
+    for(const [key,p] of Object.entries(b)){
+      if(p&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<=p.r)return key;
+    }
+  }
+  hud.onpointerdown=e=>{
+    if(!motion.touch&&e.pointerType==='touch')motion.touch=true;
+    const key=hit(e);
+    if(key==='center'){motion.resetCenter();return}
+    if(key==='keys'){motion.stop();motion.use=false;return}
+    hud.setPointerCapture(e.pointerId);fingers.set(e.pointerId,key);
+    if(key==='use'&&mode==='race')usePending=true;
+  };
+  hud.onpointermove=e=>{
+    const old=fingers.get(e.pointerId);
+    if(old==='left'||old==='right'||old==='steer'){
+      const key=hit(e);fingers.set(e.pointerId,key==='left'||key==='right'?key:'steer');
+    }
+  };
+  hud.onpointerup=hud.onpointercancel=hud.onlostpointercapture=e=>fingers.delete(e.pointerId);
+  addEventListener('keydown',e=>{
+    if(mode==='garage'){
+      if(['ArrowLeft','ArrowRight'].includes(e.code)){e.preventDefault();garage.select(garage.id+(e.code==='ArrowRight'?1:-1))}
+      if(e.code==='Enter'&&!e.repeat&&document.activeElement?.tagName!=='BUTTON')start();
+      return;
+    }
+    if(mode==='result')return;
+    if(['Space','ArrowRight','ArrowLeft'].includes(e.code))e.preventDefault();
+    if(e.code==='KeyE'&&!e.repeat&&mode==='race')usePending=true;
+    keys.add(e.code);
+  });
+  addEventListener('keyup',e=>keys.delete(e.code));
+
+  function leave(){
+    motion.stop();clear();fx?.dispose();fx=null;
+    for(const kart of karts)kart.root.removeFromParent();
+    group.visible=false;$('result').hidden=true;hud.hidden=true;
+  }
+  async function start(){
+    if(mode!=='garage'&&mode!=='result')return;
+    const retry=mode==='result';
+    mode='prepare';leave();
+    race=new R.Heat(course,garage.id);
+    const permission=motion.enable();
+    fx=R.makeFX(T,scene,race);
+    await permission;
+    garage.hide();camera.fov=innerWidth<innerHeight?65:58;hud.hidden=false;
+    karts.forEach(k=>group.add(k.root));group.visible=true;
+    mode='count';acc=0;count=3;notice=0;announced=false;clear();
+    race.events.push({type:'tick'});
+    if(retry)track('LevelRetry');
+    last=performance.now();
+  }
+  $('start').onclick=$('again').onclick=start;
+  $('back').onclick=()=>{
+    leave();mode='garage';garage.show();
+  };
+
+  const format=t=>Math.floor(t/60)+':'+(t%60).toFixed(2).padStart(5,'0');
+  function result(){
+    mode='result';clear();hud.hidden=true;motion.stop();
+    $('result').hidden=false;
+    $('title').textContent=race.rank===1?'海港冠军！':'第 '+race.rank+' 名';
+    $('score').textContent='金币 × '+race.player.coins+'　·　漂移小喷 × '+race.player.drifts;
+    $('ranking').replaceChildren(...race.positions().map((a,i)=>{
+      const li=document.createElement('li');
+      if(a===race.player)li.className='me';
+      const name=drivers[a.id].root.name+(a===race.player?' · 我':'');
+      const score=a.finish?format(a.finish):Math.floor(a.progress*100)+'%';
+      li.innerHTML='<b>'+(i+1)+'</b><span>'+name+'</span><span>'+score+'</span>';
+      return li;
+    }));
+  }
+
+  const eye=new T.Vector3(),target=new T.Vector3();
+  function chase(){
+    const a=race.player, path=race.path(a), p=path.at(a.s);
+    const portrait=innerWidth<innerHeight, gap=portrait?8.45:6.95;
+    const tilt=a.finish?0:a.yaw*.29;
+    let yaw=p.yaw-tilt;
+    // Anticipate tight bends but stay behind the local car, including on the ramp.
+    const q=path.at(a.s+5.4);
+    yaw+=Math.atan2(Math.sin(q.yaw-p.yaw),Math.cos(q.yaw-p.yaw))*.22;
+    const zoom=Math.max(0,camera.fov-(portrait?65:58))*.1;
+    eye.set(a.x-Math.cos(yaw)*(gap+zoom),p.y+(portrait?5.15:4.42)+a.air*.68,a.z+Math.sin(yaw)*(gap+zoom));
+    const around=!!a.finish;
+    if(around){
+      const t=Math.min(1,(race.time-a.finish)/3.25),s=t*t*(3-2*t);
+      const orbit=s*Math.PI;
+      eye.set(a.x-6.65*Math.cos(orbit),a.y+4.05+Math.sin(orbit)*2.15,a.z*(1-s)+63*s+Math.sin(orbit)*5.82);
+      target.set(a.x+5.5-6.8*s,a.y+1.03,a.z*(1-s)+63*s);
+    }else target.set(a.x+Math.cos(yaw)*5.5,p.y+1.03+a.air*.57+(q.y-p.y)*.7,a.z-Math.sin(yaw)*5.5);
+    camera.position.copy(eye);camera.lookAt(target);
+    camera.fov+=((portrait?65:58)+(a.boost?4:0)-camera.fov)*.23;
+    camera.updateProjectionMatrix();
+  }
+  function drawCars(dt){
+    for(const a of race.cars){
+      const kart=karts[a.id],disc=shadows[a.id];
+      kart.root.position.set(a.x,a.y+.055,a.z);
+      kart.root.rotation.set(a.pitch,a.heading,0,'YXZ');
+      kart.update(dt,a.v,a.steer,a.drift,a.boost,clock);
+      disc.position.set(a.x,a.y-a.air+.081,a.z);
+      disc.rotation.set(-Math.PI/2+a.pitch,a.heading,0,'YXZ');disc.visible=a.air===0;
+    }
+  }
+  function feedback(){
+    for(const e of race.events){
+      if(e.car===race.player){
+        if(e.type==='speed'&&e.kind!=='ramp')say({rocket:'火箭冲刺！',drift:'漂移小喷！',pad:'加速带！',coins:'集满五枚！',landing:'完美落地！'}[e.kind]||'冲刺！',.84);
+        if(e.type==='pickup')say({ball:'足球追击',rocket:'火箭冲刺',magnet:'金币磁铁'}[e.kind]+' · '+(motion.touch?'点击使用':'按 E 使用'));
+        if(e.type==='magnet')say('磁铁吸附！');
+        if(e.type==='kick')say('足球追击！');
+        if(e.type==='fork')say('花园近路',.88);
+        if(e.type==='jump')say('飞越荷塘！',.7);
+        if(e.type==='finish'&&race.rank===1)track('LevelWon');
+      }
+      if(e.type==='strike'&&e.owner===race.player)say('命中了！');
+    }
+  }
+  function label(str,y,size,color='#fff6ab'){
+    ctx.save();
+    ctx.font='italic 1000 '+size+'px "Microsoft YaHei",sans-serif';
+    ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
+    ctx.lineWidth=Math.max(3,size*.16);ctx.strokeStyle='#102350';
+    ctx.strokeText(str,innerWidth/2,y);ctx.fillStyle=color;ctx.fillText(str,innerWidth/2,y);
+    ctx.restore();
+  }
+  function distHint(r){
+    const d=course.main.marks.fork-r.player.s;
+    return !r.player.cut&&d<34&&d>6&&notice>0&&!message.includes('花园');
+  }
+  function frame(now){
+    const dt=Math.min(.10,Math.max(0,(now-last)/1000));
+    last=now;clock+=dt;
+    if(mode==='garage'||mode==='prepare'){
+      if(!$('garage').hidden)garage.update(dt,clock);
+      renderer.render(scene,camera);
+    }else if(mode!=='result'){
+      motion.update(dt);
+      notice=Math.max(0,notice-dt);
+      if(mode==='count'){
+        const prev=count;count=Math.max(0,count-dt);
+        if(count===0){
+          mode='race';track('LevelStart');race.events.push({type:'go'});say('出发！',.71);
+        }else if(Math.ceil(prev)!==Math.ceil(count))race.events.push({type:'tick'});
+      }else if(mode==='race'){
+        acc+=dt;
+        while(acc>=R.STEP&&!race.done){
+          race.step(controls());usePending=false;acc-=R.STEP;
+        }
+        const dist=course.main.marks.fork-race.player.s;
+        if(dist<33&&dist>7&&!announced&&!race.player.cut){say('靠右转入花园近路 ↗',1.9);announced=true}
+        if(race.done){mode='settle';elapsed=0}
+      }else elapsed+=dt;
+      drawCars(dt);chase();feedback();fx.update(dt,race.events);race.events.length=0;
+      renderer.render(scene,camera);
+      const w=innerWidth,h=innerHeight,u=Math.min(h/520,w/470);
+      ctx.clearRect(0,0,w,h);
+      R.hud(ctx,w,h,race,controls());
+      if(!count&&race.time<6&&!race.player.finish){
+        const x=w*.5,y=h*.418+Math.sin(now*.008)*3*u;
+        ctx.save();ctx.translate(x,y);ctx.scale(u,u);
+        ctx.beginPath();ctx.moveTo(-11,-8);ctx.lineTo(11,-8);ctx.lineTo(0,6);ctx.closePath();
+        ctx.lineWidth=3;ctx.strokeStyle='#102348';ctx.stroke();ctx.fillStyle='#57ffe3';ctx.fill();ctx.restore();
+      }
+      if(count>0){
+        label(String(Math.ceil(count)),h*.38,86*u);
+        label(motion.active?'自然握住手机，左右倾斜转向':motion.touch?'按住方向转弯，松开漂移加速':'← → 转向  ·  空格漂移  ·  E 使用道具',h*.53,17*u,'#fff');
+      }else if(race.player.finish){
+        label('第 '+race.rank+' 名冲线！',h*.34,35*u);
+        if(!race.done)label('等待其余选手抵达',h*.44,17*u,'#fff');
+      }else if(notice>0)label(message,h*.29,23*u);
+      if(distHint(race))label('右转进入花园 ↗',h*.17,16*u,'#86fff3');
+      if(motion.noticeTime>0)label(motion.notice,h*.65,16*u,'#fff');
+      if(mode==='settle'&&elapsed>1.15)result();
+    }
+    else if(dirty){renderer.render(scene,camera);dirty=false}
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  return camera;
+}

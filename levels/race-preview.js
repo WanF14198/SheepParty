@@ -85,6 +85,8 @@ function createCoastCourse(T, joint) {
 
 function buildRace({models:m, T, scene, layout}) {
   const course=createCoastCourse(T, layout.joint);
+  // The B-side test entry draws moving karts and pickups in this same world.
+  const live=typeof SheepRace!=='undefined' && SheepRace.playable;
   const {main,cut,boosts,coins,items}=course, k=main.marks, g=cut.marks;
   const {box,put,cyl,rock,ball,bar,palm,tree,house,lantern,pi,tau,
     navy,white,red,gold,teal,wood,rnd,pick}=m;
@@ -201,6 +203,9 @@ function buildRace({models:m, T, scene, layout}) {
 
   function roadDeck() {
     const end=main.length-12;
+    // Fill the last half-plank seam with the road edge. Keep the course origin at the gate.
+    const lip=.018/2, gate=layout.joint;
+    box(0x465265,gate.x-lip/2,gate.y-.04,gate.z,lip,.08,main.width(0)*2);
     ribbon(0,main.length,s=>main.at(s,-main.width(s)),s=>main.at(s,main.width(s)),0x465265);
     for(const side of [-1,1]) {
       const edge=(w,h)=>s=>main.at(s,side*(main.width(s)+w),h);
@@ -317,7 +322,7 @@ function buildRace({models:m, T, scene, layout}) {
         box(red,x,6.39,z,.09,.81,1.4);
       }
     }
-    for(let i=0;i<5;i++)coin(cut,ramp+1+i*2.65,0,1.28+Math.sin(i*pi/4)*2.73);
+    if(!live)for(let i=0;i<5;i++)coin(cut,ramp+1+i*2.65,0,1.28+Math.sin(i*pi/4)*2.73);
   }
 
   function coin(road,s,l,h=1.36) {
@@ -337,6 +342,7 @@ function buildRace({models:m, T, scene, layout}) {
 
   function pickups() {
     for(const [s,l] of boosts)arrows(main,s,l,3.26);
+    if(live)return;
     for(const [s,l] of coins)for(let i=0;i<4;i++)coin(main,s+3.38*i,l);
     for(const s of items)for(const l of [-4.2,0,4.2]){
       const {x,y,z,yaw}=main.at(s,l,1.72);
@@ -499,12 +505,12 @@ function buildRace({models:m, T, scene, layout}) {
   gardens();
   pickups();
   dressing();
-  drawGrid(m);
+  drawGrid(m,live);
   drawFinish(m);
   surface('B • Seaside circuit');
 }
 
-function drawGrid(m) {
+function drawGrid(m,live) {
   const {box, put, cyl, pi, bar, navy, white, gold, red} = m;
   const soft = (...args) => put('soft', ...args);
   const ink = 0x17233d, tyre = 0x182033, steel = 0x93b2c1;
@@ -560,7 +566,7 @@ function drawGrid(m) {
       box(white, -24.886, 3.035, z + s * .9365, .228, .024, .52);
     }
     box(color, -29.13, 3.035, z, .36, .024, 2.398);
-    kart(-27, z, color);
+    if(!live)kart(-27, z, color);
   });
   for (let i = 0; i < 28; i++) {
     for (let j = -1; j <= 1; j++) {
