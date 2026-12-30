@@ -16,7 +16,9 @@
     {item:1.28},                        // lucky
     {speed:.45,turn:1.04,accel:1.06}    // touring
   ].map(s=>({speed:0,turn:1,accel:1,boost:1,impact:1,mass:1,item:1,charge:1,...s}));
-  const timers=['hit','spin','boost','magnet','shield','immune','reverse'];
+  // Personal turbo runs independently of items, pads and drift rewards.
+  const turboDuration=1.2,turboCooldown=6;
+  const timers=['hit','spin','boost','magnet','shield','immune','reverse','turbo','turboCd'];
   const driftDuration=[0,.72,1.19,1.76];
   const tierOf=q=>q>=1?3:q>=.67?2:q>=.34?1:0;
   function endDrift(a){
@@ -78,7 +80,8 @@
         const a={id:i,spec:specs[i],startAt:this.staggered?Infinity:0,started:!this.staggered,
           s:grid,l:(i-3.5)*2.55,cut:false,usedCut:false,progress:0,
           v:0,steer:0,yaw:0,slip:0,charge:0,drift:false,dir:0,drifts:0,
-          hit:0,spin:0,spinTime:1,boost:0,coins:0,bag:0,item:null,magnet:0,held:false,
+          hit:0,spin:0,spinTime:1,boost:0,turbo:0,turboCd:0,turboHeld:false,
+          coins:0,bag:0,item:null,magnet:0,held:false,
           finish:0,pad:-1,air:0,phase:0,tier:0,shield:0,reverse:0,immune:0,gotItem:0};
         this.pose(a);return a;
       });
@@ -167,7 +170,7 @@
         this.emit('reverse',a,{owner,kind});
       }else{
         a.spinTime=(kind==='banana' ? .54 : .73)*owner.spec.item;
-        a.spin=a.spinTime;a.v*=kind==='banana' ? .58 : .4;a.boost=0;
+        a.spin=a.spinTime;a.v*=kind==='banana' ? .58 : .4;a.boost=0;a.turbo=0;
         this.emit('strike',a,{owner,kind});
       }
       a.immune=Math.max(a.spin,a.reverse)+1.65;
@@ -220,7 +223,7 @@
       switch(a.item){
         case 'shield':return !!a.reverse||this.shots.some(s=>s.target===a);
         case 'banana':return this.cars.some(b=>b.started&&b.cut===a.cut&&b.s<a.s&&a.s-b.s<14&&Math.abs(a.l-b.l)<2.3);
-        case 'rocket':return !a.boost&&Math.abs(bend)<.04;
+        case 'rocket':return !a.boost&&!a.turbo&&Math.abs(bend)<.04;
         case 'magnet':return true;
         default:return this.cars.some(b=>b.started&&b!==a&&!b.finish&&!b.immune&&b.progress>a.progress);
       }
@@ -239,7 +242,12 @@
         goal=p.l>0?p.l-2:p.l+2;
       goal=clamp(goal,-this.path(a).width(a.s)+1.8,this.path(a).width(a.s)-1.8);
       const steer=clamp((goal-a.l)*.22-a.yaw*1.58+bend*a.v*.36+a.l*.016,-1,1);
-      return {steer,drift:(a.id%3===1||a.id===5)&&Math.abs(bend)>.04,use:this.botUse(a,bend)};
+      const use=this.botUse(a,bend);
+      // Wait for a clear run out of a bend. Vary the opening by car, not by rank.
+      const turbo=a.started&&!a.finish&&!a.spin&&!a.turboCd&&!a.boost&&!a.cut&&
+        this.time-a.startAt>1.8+(a.id*3%8)*.34&&!(use&&a.item==='rocket')&&
+        Math.abs(steer)<.45&&Math.abs(bend)<.026&&Math.abs(corner(this.course.main,a.s+12))<.03;
+      return {steer,drift:(a.id%3===1||a.id===5)&&Math.abs(bend)>.04,use,turbo};
     }
     bound(a){
       const limit=this.path(a).width(a.s)-1.04;
@@ -247,7 +255,7 @@
       const side=Math.sign(a.l);
       a.l=side*(limit-.09);a.yaw=-side*.17;
       if(a.hit>0)return;
-      a.v*=1-.31*a.spec.impact;a.hit=.66;a.boost=0;endDrift(a);
+      a.v*=1-.31*a.spec.impact;a.hit=.66;a.boost=0;a.turbo=0;endDrift(a);
       this.emit('bump',a);
     }
     contacts(a,b){
@@ -276,7 +284,13 @@
         a.l=mix(a.endL,a.parkL,ease(t));
         a.yaw*=.84;a.slip*=.88;return;
       }
-      for(const key of timers)a[key]=Math.max(0,a[key]-elapsed);
+      for(const key of timers)a[key]=a[key]<=elapsed+1e-10?0:a[key]-elapsed;
+      // A release and a new press can fall in the same physics tick.
+      if((input.turboTap||(input.turbo&&!a.turboHeld))&&!a.turboCd&&!a.spin){
+        a.turbo=turboDuration;a.turboCd=turboCooldown;
+        this.emit('speed',a,{kind:'turbo'});
+      }
+      a.turboHeld=!!input.turbo;
       if(input.use&&!a.held)this.use(a);
       a.held=!!input.use;
       const path=this.path(a),bend=corner(path,a.s+1.25);
@@ -302,8 +316,10 @@
       // Automatic throttle brakes for a corner when the driver isn't turning into it.
       const grip=clamp(Math.sign(bend)*a.steer*2.8,0,1);
       const brake=Math.min(1,Math.abs(bend)*16)*(a.drift&&grip>.35 ? .55 : 6.8-grip*5.4);
-      const max=a.spin?4:top-brake+(a.boost?8.25:0);
-      a.v+=clamp(max-a.v,-13*elapsed,(a.boost?21:11)*a.spec.accel*elapsed);
+      // Combining turbo with a small boost is useful, but caps the peak speed.
+      const bonus=a.turbo?(a.boost?11.5:9):a.boost?8.25:0;
+      const max=a.spin?4:top-brake+bonus;
+      a.v+=clamp(max-a.v,-13*elapsed,(a.turbo?26:a.boost?21:11)*a.spec.accel*elapsed);
       const turn=(a.steer*(a.drift?1.76:1.46)*a.spec.turn+a.slip*.13)*clamp(a.v/7,.13,1);
       const rate=turn-bend*a.v*(a.cut ? .30 : .76)-a.yaw*(a.drift?3.13:3.9)-a.l*(a.cut ? .13 : .009);
       a.yaw=clamp(a.yaw+rate*elapsed,-.68,.68);
@@ -332,7 +348,7 @@
         // parking slots only after every car has taken the same step.
         const part=a.s>before?clamp((this.course.main.marks.finish-before)/(a.s-before),0,1):1;
         a.finish=Math.max(Number.EPSILON,this.time-elapsed+elapsed*part);
-        a.boost=0;a.spin=0;a.reverse=0;a.shield=0;a.magnet=0;endDrift(a);
+        a.boost=0;a.turbo=0;a.spin=0;a.reverse=0;a.shield=0;a.magnet=0;endDrift(a);
       }
     }
     step(input={},maxStep=dt){
@@ -365,4 +381,6 @@
   }
   R.Heat=Heat;
   R.STEP=dt;
+  R.TURBO_CD=turboCooldown;
+  R.TURBO_DURATION=turboDuration;
 })(window.SheepRace);

@@ -35,7 +35,10 @@
     const margin=Math.min(w*.053,Math.max(15,r*.56)), side=Math.max(safe.x+5,margin);
     const y=h-r*1.17-Math.max(margin,safe.bottom+4);
     const drift={x:w-r*1.17-side,y,r:r*1.17};
-    const group={drift,use:{x:drift.x,y:y-r*2.52,r:r*.99}};
+    // On narrow screens put turbo on the item row, clear of the speedometer.
+    const tight=w-2*side<12.5*r;
+    const turbo={x:drift.x-2.5*r,y:y-r*(tight?2.52:.55),r:r*1.09};
+    const group={drift,turbo,use:{x:drift.x,y:y-r*2.52,r:r*.99}};
     if (pad.touch) {
       const first={x:side+r,y,r}, second={x:side+r*3.25,y,r};
       if (pad.tilt) Object.assign(group,{center:first,keys:second});
@@ -211,6 +214,23 @@
     box(c,-29-w,-24,w,22,6,ink,rim,1.5);
     text(c,s,-29-w/2,-12,14);
   }
+  function turboButton(c,b,a,pad,done){
+    const active=a.turbo>0,locked=done||a.finish||a.spin>0;
+    const ready=!locked&&!a.turboCd;
+    const fill=active?gradient(c,-40,40,'#14ffff','#1660ea'):
+      ready?gradient(c,-40,40,'#23c7ff','#1254ed'):panel;
+    circleButton(c,b,pad.turbo&&active,fill,ready||active?white:'#96b3d1',()=>{
+      if(!locked&&a.turboCd>0){
+        c.beginPath();c.arc(0,0,40,-PI/2,-PI/2+tau*(1-a.turboCd/R.TURBO_CD));
+        color(c,null,active?gold:ice,5);
+        text(c,(Math.ceil(a.turboCd*10)/10).toFixed(1)+'s',0,-9,23,white,2,true);
+      }else{
+        line(c,[[0,-30],[16,-30],[5,-15],[17,-15],[-9,8],[-3,-8],[-16,-8]],ready?gold:'#93adca',ink,2.6);
+      }
+      text(c,active?'加速中':'加速',0,18,active?16:19,ready||active?white:'#c5ddef',2);
+      if(!pad.touch)key(c,'F',23);
+    });
+  }
   function steering(c,b,pad,reversed){
     if(pad.tilt){
       circleButton(c,b.center,false,panel,rim,()=>{
@@ -264,6 +284,7 @@
     const b=buttons(w,h,pad),a=race.player;
     const tone=driftColors[a.tier];
     if(pad.touch)steering(c,b,pad,a.reverse>0);
+    turboButton(c,b.turbo,a,pad,race.done);
     circleButton(c,b.drift,pad.drift,pad.drift?'#ff8616':'#f94425f2',white,()=>{
       if(a.drift){
         c.lineCap='butt';
@@ -284,7 +305,7 @@
         line(c,[[x,0],[x+8,-8],[x-2,-17],[x+4,-24]],null,white,4.5);
       }
       text(c,'漂移',0,17,19,white,2);
-      if(!pad.touch)key(c,'空格',40);
+      if(!pad.touch)local(c,49,52,1,()=>key(c,'空格',40));
     });
     const kind=a.item,accent=colors[kind]||'#d7eaff';
     const itemPaint=kind?gradient(c,b.use.y-b.use.r,b.use.y+b.use.r,'#2c6cac',ink):panel;
@@ -296,11 +317,11 @@
         text(c,'?',0,-10,33,white,0,true);
         text(c,'道具',0,18,16);
       }
-      if(!pad.touch)key(c,'E',23);
+      if(!pad.touch)local(c,40.5,-26,1,()=>key(c,'E',23));
     });
     const edge=pad.touch?(b.right||b.keys):null;
     const left=edge?edge.x+edge.r+5:0;
-    const right=b.drift.x-b.drift.r-5;
+    const right=(b.turbo.y===b.use.y?b.drift.x-b.drift.r:b.turbo.x-b.turbo.r)-5;
     const k=Math.min(u,(right-left)/145);
     const cx=clamp(w/2,left+71*k,right-71*k);
     local(c,cx,h-34*k-safeArea(w,h).bottom,k,()=>{
@@ -308,7 +329,7 @@
       text(c,speed,-17,-3,37,white,5,true);
       text(c,'km/h',45,1,15,white,3,true);
       box(c,-63,20,126,7,4,ink);
-      if(speed)box(c,-63,20,Math.min(126,speed*.86),7,4,a.boost?ice:gold);
+      if(speed)box(c,-63,20,Math.min(126,speed*.86),7,4,a.boost||a.turbo?ice:gold);
       if(a.drift){
         text(c,a.tier?a.tier+' 级 · 松开加速':'漂移蓄力',0,-51,20,tone,4);
         for(let i=0;i<3;i++){

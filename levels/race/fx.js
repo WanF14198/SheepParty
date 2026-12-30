@@ -217,7 +217,7 @@
       function update(events) {
         if(ctx.state!=='running')return;
         const t=ctx.currentTime, speed=player.finish||race.done?0:player.v;
-        motor.src.frequency.setTargetAtTime(48+speed*3.76+(player.boost>0?16:0),t,.09);
+        motor.src.frequency.setTargetAtTime(48+speed*3.76+(player.turbo?27:player.boost?16:0),t,.09);
         motor.vol.setTargetAtTime(Math.min(.126,speed*.009),t,.056);
         skid.vol.setTargetAtTime(player.drift&&speed>0 ? .155 : 0,t,.061);
         for(const {type,car,owner} of events) {
@@ -381,6 +381,7 @@
         if(type==='strike')burst(car,21,[gold,0xff6944,white],1);
         if(type==='block'||type==='reverse')burst(car,26,[type==='block'?tints.shield:tints.reverse,white],1.18);
         if(type==='speed'&&kind==='drift')burst(car,6*tier,[driftColors[tier],white],.89);
+        if(type==='speed'&&kind==='turbo')burst(car,12,[0x39efff,white,0x3d9dff],.88);
         if(car!==race.player)continue;
         if(type==='finish')burst(car,104,[0xfb4861,gold,0x79fff5,0x8b6ffc,0xffa2e3],1.83);
         if(type==='bump')burst(car,8,[gold,white],.57);

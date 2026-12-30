@@ -52,7 +52,7 @@ function startCamera(world){
   const grid=R.grid(world,course,drivers,karts,camera,schedule);
   const keys=new Set(),fingers=new Map(),once=new Set();
   let mode='garage',race,fx,clock=0,acc=0,elapsed=0,last=performance.now(),dpr=1;
-  let usePending=false,message='',notice=0,announced=false;
+  let usePending=false,turboPending=false,message='',notice=0,announced=false;
   // Single-session local event stream for the standalone third stage.
   function track(name){
     if(name!=='LevelRetry'&&once.has(name))return;
@@ -67,7 +67,7 @@ function startCamera(world){
     ctx.setTransform(dpr,0,0,dpr,0,0);
   }
   resize();addEventListener('resize',resize);
-  function clear(){keys.clear();fingers.clear();usePending=false}
+  function clear(){keys.clear();fingers.clear();usePending=turboPending=false}
   addEventListener('blur',clear);
   document.addEventListener('visibilitychange',()=>{clear();last=performance.now()});
   function say(text,seconds=1.15){message=text;notice=seconds}
@@ -76,7 +76,7 @@ function startCamera(world){
     const steer=+held('right','ArrowRight','KeyD')-held('left','ArrowLeft','KeyA');
     return {touch:motion.touch,tilt:motion.active,calibrating:motion.raw===null||motion.cal>0,
       steer:steer||motion.output,drift:held('drift','Space','ShiftLeft','ShiftRight'),
-      use:usePending||held('use','KeyE')};
+      use:usePending||held('use','KeyE'),turbo:held('turbo','KeyF'),turboTap:turboPending};
   }
   function hit(e){
     const b=R.buttons(innerWidth,innerHeight,controls());
@@ -91,6 +91,7 @@ function startCamera(world){
     if(key==='keys'){motion.stop();motion.use=false;return}
     hud.setPointerCapture(e.pointerId);fingers.set(e.pointerId,key);
     if(key==='use'&&mode==='race')usePending=true;
+    if(key==='turbo'&&mode==='race')turboPending=true;
   };
   hud.onpointermove=e=>{
     const old=fingers.get(e.pointerId);
@@ -112,6 +113,8 @@ function startCamera(world){
     if(mode==='grid'){grid.key(e);return}
     if(mode==='prepare'||mode==='result')return;
     if(['Space','ArrowRight','ArrowLeft'].includes(e.code))e.preventDefault();
+    if(e.code==='KeyF'&&e.repeat)return;
+    if(e.code==='KeyF'&&mode==='race')turboPending=true;
     if(e.code==='KeyE'&&!e.repeat&&mode==='race')usePending=true;
     keys.add(e.code);
   });
@@ -227,7 +230,7 @@ function startCamera(world){
       target.set(a.x+5.5-6.8*s,a.y+1.03,a.z*(1-s)+63*s);
     }else target.set(a.x+Math.cos(yaw)*5.5,p.y+1.03+a.air*.57+(q.y-p.y)*.7,a.z-Math.sin(yaw)*5.5);
     camera.position.copy(eye);camera.lookAt(target);
-    camera.fov+=((portrait?65:58)+(a.boost?4:0)-camera.fov)*.23;
+    camera.fov+=((portrait?65:58)+(a.turbo?7:a.boost?4:0)-camera.fov)*.23;
     camera.updateProjectionMatrix();
   }
   function drawCars(dt){
@@ -236,7 +239,7 @@ function startCamera(world){
       const kart=karts[a.id],disc=shadows[a.id];
       kart.root.position.set(a.x,a.y+.055,a.z);
       kart.root.rotation.set(a.pitch,a.heading,0,'YXZ');
-      kart.update(dt,a.v,a.steer,a.drift,a.boost,clock);
+      kart.update(dt,a.v,a.steer,a.drift,a.boost||a.turbo,clock);
       disc.position.set(a.x,a.y-a.air+.081,a.z);
       disc.rotation.set(-Math.PI/2+a.pitch,a.heading,0,'YXZ');disc.visible=a.air===0;
     }
@@ -244,7 +247,7 @@ function startCamera(world){
   function feedback(){
     for(const e of race.events){
       if(e.car===race.player){
-        if(e.type==='speed'&&e.kind!=='ramp')say({rocket:'火箭冲刺！',drift:(e.tier||1)+' 级小喷！',pad:'加速带！',coins:'集满五枚！',landing:'完美落地！'}[e.kind]||'冲刺！',.84);
+        if(e.type==='speed'&&e.kind!=='ramp')say({turbo:'氮气加速！',rocket:'火箭冲刺！',drift:(e.tier||1)+' 级小喷！',pad:'加速带！',coins:'集满五枚！',landing:'完美落地！'}[e.kind]||'冲刺！',.84);
         if(e.type==='pickup')say({ball:'足球追击',rocket:'火箭冲刺',magnet:'金币磁铁',shield:'防护盾',banana:'香蕉皮',reverse:'反向弹'}[e.kind]+' · '+(motion.touch?'点击使用':'按 E 使用'));
         if(e.type==='magnet')say('磁铁吸附！');
         if(e.type==='shield')say('护盾开启！');
@@ -273,6 +276,12 @@ function startCamera(world){
     const d=course.main.marks.fork-r.player.s;
     return !r.player.cut&&d<34&&d>6&&notice>0&&!message.includes('花园');
   }
+  // A quick tap can begin and end between render frames. Consume it once,
+  // on the first physics step, including while other drivers are picking.
+  function stepRace(duration){
+    race.step(mode==='race'?controls():{},duration);
+    usePending=turboPending=false;
+  }
   function frame(now){
     const dt=Math.min(.10,Math.max(0,(now-last)/1000));
     last=now;clock+=dt;
@@ -286,13 +295,12 @@ function startCamera(world){
       // animations continue in the same scene after the camera starts chasing.
       if(grid.active){
         const targetTime=grid.update(dt,clock,now);
-        const input=mode==='race'?controls():{};
         while(!race.done&&targetTime-race.time>=R.STEP-1e-10){
-          race.step(input);usePending=false;
+          stepRace();
         }
         // Respect a deadline falling between two fixed physics ticks.
         if(race.cars.some(a=>!a.started&&a.startAt<=targetTime+1e-10)){
-          race.step(input,targetTime-race.time);
+          stepRace(targetTime-race.time);
         }
         acc=Math.max(0,targetTime-race.time);
         if(mode==='grid'&&grid.released)depart();
@@ -306,7 +314,7 @@ function startCamera(world){
         const close=!race.player.cut&&!race.player.finish&&remain>0&&remain<4.2;
         acc+=dt*(close?.58:1);
         while(acc>=R.STEP&&!race.done){
-          race.step(controls());usePending=false;acc-=R.STEP;
+          stepRace();acc-=R.STEP;
         }
       }
       if(mode==='race'){

@@ -69,7 +69,7 @@
     function control(){
       $('control').textContent=motion.use?'体感转向 ⇄':'按键转向 ⇄';
       $('control').hidden=!motion.touch;
-      $('hint').textContent=motion.touch?'拖动羊仔旋转 · 过弯按住漂移，松开小喷':'← → 转向　·　空格漂移　·　E 使用道具';
+      $('hint').textContent=motion.touch?'过弯按住漂移，出弯点加速 · 冷却 '+R.TURBO_CD+' 秒':'← → 转向　·　空格漂移　·　F 加速　·　E 道具';
     }
     $('control').onclick=()=>{motion.use=!motion.use;control()};
     turn.onpointerdown=e=>{

@@ -4,7 +4,7 @@ const {strict:assert}=require('node:assert');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const T=require('../../vendor/three.min.js'),R={};
 const env=vm.createContext({THREE:T,window:{SheepRace:R}});
-for(const file of ['../race-preview.js','race.js','motion.js','sheep.js','karts.js','grid.js']) {
+for(const file of ['../race-preview.js','race.js','motion.js','sheep.js','karts.js','grid.js','hud.js']) {
   vm.runInContext(fs.readFileSync(path.join(__dirname,file),'utf8'),env);
 }
 const course=env.createCoastCourse(T,{x:-57,y:3,z:-59});
@@ -123,8 +123,45 @@ for(let id=0;id<8;id++){
   standings.push({slot:id+1,idle:r.rank});
   assert(r.events.some(e=>e.car!==r.player&&e.type==='pickup'));
   assert(r.events.some(e=>e.car!==r.player&&e.type==='kick'));
+  assert(r.events.some(e=>e.car!==r.player&&e.type==='speed'&&e.kind==='turbo'));
   assert.equal(r.events.filter(e=>e.type==='finish').length,8);
   assert.equal(r.positions()[0].finish,Math.min(...r.cars.map(a=>a.finish)));
+}
+{
+  // The new action stays separate from steering, drifting and item presses.
+  for(const [w,h] of [[320,480],[390,844],[480,320],[844,390],[1024,768],[1920,1080]]){
+    for(const tilt of [true,false]){
+      const buttons=R.buttons(w,h,{touch:true,tilt}),t=buttons.turbo;
+      assert(t.r>=22&&t.x>=t.r&&t.y>=t.r&&t.x+t.r<=w&&t.y+t.r<=h);
+      for(const b of Object.values(buttons))if(b!==t)assert(Math.hypot(t.x-b.x,t.y-b.y)>t.r+b.r);
+    }
+  }
+  const r=new R.Heat(course,null);
+  r.schedule(1,0,true);r.schedule(2,2);
+  const a=r.player,b=r.cars[2],launches=()=>r.events.filter(e=>e.car===a&&e.kind==='turbo').length;
+  r.drive(b,{turbo:true});assert.equal(b.turboCd,0);
+  a.item='shield';r.step({turbo:true});
+  assert(a.turbo===R.TURBO_DURATION&&a.turboCd===R.TURBO_CD&&a.v>11*R.STEP);
+  assert.equal(a.item,'shield');assert.equal(launches(),1);
+  for(let i=0;i<Math.round(R.TURBO_DURATION/R.STEP);i++)r.step({turbo:true});
+  assert.equal(a.turbo,0);assert(a.turboCd>0);
+  for(let i=0;i<120&&!b.started;i++)r.step({turbo:true});
+  assert(b.started);
+  assert.equal(b.turboCd,0);r.drive(b,{turbo:true});assert(b.turboCd>a.turboCd);
+  r.step({turbo:true,turboTap:true,use:true});assert(a.shield>0&&launches()===1);
+  for(let i=0;i<Math.round(R.TURBO_CD/R.STEP);i++)r.step({turbo:true});
+  assert(a.turboCd===0&&launches()===1,'Holding turbo cannot auto-repeat');
+  r.step({turbo:true,turboTap:true});assert.equal(launches(),2);
+  a.shield=0;r.strike(a,b,'ball');assert(!a.turbo&&a.turboCd>0);
+  a.turboCd=0;r.step({turboTap:true});assert(!a.turboCd&&launches()===2);
+}
+{
+  // Releasing a drift and firing turbo together preserve both effects.
+  const r=new R.Heat(course,3),a=r.player;
+  a.v=16;a.drift=true;a.charge=1;
+  r.step({turbo:true});
+  assert(a.turbo===R.TURBO_DURATION&&a.boost>a.turbo&&a.drifts===1);
+  assert(r.cars.every(b=>b===a||!b.turboCd));
 }
 {
   // Each slot has a distinct handling or item benefit at equal speed.
@@ -239,7 +276,7 @@ for(let id=0;id<8;id++){
   assert(Math.abs(r.time-r.player.finish-30)<1e-9);
   assert.equal(r.positions()[1].id,4);
 }
-console.log('PASS: four-second concurrent selection, staggered departures, 64 mounts, motion fallback, eight slots, three poses, landing, six items, CPU use, immunity, three drift boosts, close finish and 30s cutoff.');
+console.log('PASS: four-second concurrent selection, staggered departures, 64 mounts, motion fallback, eight slots, three poses, landing, six items, CPU use, immunity, personal turbo, three drift boosts, close finish and 30s cutoff.');
 
 // Optional comparison: scripted controllers sample the next bend every 150 ms.
 // Inputs are digital steering, drift and use, just like keyboard play.
