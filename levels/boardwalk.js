@@ -20,75 +20,84 @@ function buildBoardwalk({models, layout}) {
       box(s>0?0xf7b96c:0xcb783a,x+(rnd()-.5)*w*.56,y+.009-Math.tan(angle)*v,z+v,w*(.09+.3*rnd()),.014,.033,0,angle);
     }
   }
-  function deck(x,z,w,d) {
-    box(dark,x,2.26,z,w,1,d);
-    for(let j=0;j<d;j++) plank(x,3,z-d/2+j+.5,w);
-    // The final span runs along +X, so its supports belong on the Z edges.
-    if(x!==X) {
-      for(const s of sides) {
-        const v=z+s*(d/2-.36);
-        box(wood,x,1.65,v,w,.51,.89);
-        for(const dx of [-6.45,-1.5,6.45]) post(x+dx,v,3);
-      }
-      return;
-    }
-    for(const s of sides) {
-      const u=x+s*(w/2-.36), count=Math.ceil(d/6);
-      box(wood,u,1.65,z,.89,.51,d);
-      for(let j=0;j<=count;j++) {
-        const v=z-d/2+.38+j*(d-.76)/count;
-        if(s===1 && z===-59 && x===X && Math.abs(v+59)<7) continue;
-        post(u,v,3);
-        if(j<count) bar(wood,[u,0,v],[u,1.85,v+(d-.76)/count],.23);
-      }
-    }
+  // s is the original course distance. Do not fit obstacle spacing to the overview art.
+  const {startZ,finish,pads}=layout.walk;
+  const Z=s=>startZ-s, H=s=>3+.18*Math.max(0,Math.min(80,s-240));
+  const gap=s=>pads.some(p=>s>p+2 && s<p+10);
+  const half=s=>s>156 && s<231 ? 3.8 : 10;
+  const accent=s=>s<77?pink:s<147?blue:s<234?0x7446ba:s<330?0xf07328:teal;
+  const pin=(c,x,y,z,r,h)=>put('pin',c,x,y,z,r,h,r);
+  function pile(x,y,z) {
+    pin(wood,x,y/2-.28,z,.43,y+.7);
+    pin(dark,x,y-.94,z,.46,.32);
+    pin(rope,x,y-.62,z,.47,.22);
   }
-  deck(X,34,26,30);deck(X,10,10,18);deck(X,-36,26,22);deck(X,-59,26,18);deck(-64,-59,14,14);
-
-  // A. Padded, striped rotor arms around a steel bearing.
-  for(const s of sides) {
-    const x=X+s*6.35;
-    cyl(navy,x,3.19,38,1.94,.38);cyl(0x7997b3,x,3.5,38,1.57,.37);
-    for(let i=0;i<4;i++) {
-      const a=pi/4+i*pi/2, point=r=>[x+r*Math.cos(a),4.48,38+r*Math.sin(a)];
-      bar(0xd32b81,point(.7),point(7.18),.59);
-      bar(0xff65ae,point(1.12),point(7.11),.57);
-      for(const d of [1.5,4.95,6.62]) bar(d===1.5?navy:0xffcee3,point(d),point(d+.37),.624);
-      ball(pink,...point(7.22),.67,.67,.67);
-    }
-    cyl(navy,x,4.52,38,1.12,2.06);cyl(gold,x,5.61,38,1.19,.22);
-    cyl(pink,x,5.84,38,.97,.31);cyl(white,x,6.04,38,.44,.1);
-  }
-  // B. Painted crate doors, with rails, corner nails and contrasting braces.
-  const colors=[red,blue,0xffae12,0x5bbc31,0x9951db];
-  for(let i=-2;i<=2;i++) {
-    const x=X+i*4.88,c=colors[i+2];
-    for(let j=-2;j<=2;j++) box(c,x+j*.89,5.37,24,.87,4.65,1.08);
-    for(const s of sides) {
-      box(c,x+s*2.15,5.37,24,.34,4.74,1.48);
-      box(c,x,5.37+s*2.19,24,4.62,.35,1.5);
-      for(const k of sides) {
-        box(0xffe5b3,x,5.37,24+s*(.593+.049*k),.25,5.36,.088,0,0,k*pi/4);
-        for(const h of [3.2,7.53]) put('pin',navy,x+k*2.12,h,24+s*.766,.105,.1,.105,0,pi/2);
-      }
-    }
-  }
-  // C. Broad pivot posts, steel tie rods and brass-edged hammers.
-  for(const s of sides) for(const z of [6,14]) {
-    const u=X+s*5, v=X+s*(z===6?8.4:2.1);
-    cyl(dark,u,6.55,z,.49,9.2);cyl(navy,u,11.1,z,.72,1.45,0,pi/2);
+  function trestle(w,y,z) {
+    box(dark,X,y-.96,z,2*w+.48,.48,.64);
     for(const k of sides) {
-      cyl(gold,u,11.1,z+k*.81,.48,.24,0,pi/2);
-      bar(navy,[u,11.12,z+k*.52],[v,5.13,z+k*.52],.18);
-    }
-    cyl(0x54718a,v,5.13,z,1.43,3.69,0,pi/2);
-    for(const k of sides) {
-      cyl(gold,v,5.13,z+k*1.61,1.54,.42,0,pi/2);
-      cyl(navy,v,5.13,z+k*1.89,1.36,.18,0,pi/2);
-      cyl(0x93b0bf,v,5.13,z+k*2,1.06,.12,0,pi/2);
+      pile(X+k*(w-.7),y-.9,z);
+      if(y>5)bar(wood,[X+k*(w-.7),y-1,z],[X,y*.24,z],.23);
     }
   }
-  // D. A continuous peaked ramp with hoop-bound, coopered barrels.
+  // Every sloping plank is pitched about its centre. No beams span jump gaps.
+  for(let s=-5.5;s<finish+10;s++) {
+    if(gap(s))continue;
+    const w=half(s),y=H(s),z=Z(s),a=s>240&&s<320?Math.atan(.18):0;
+    plank(X,y,z,2*w,a);
+    box(dark,X,y-.48,z,2*w-.12,.51,1.025,0,a);
+    for(const k of sides) {
+      box(Math.floor(s/2)%2?white:accent(s),X+k*(w-.31),y+.018,z,.54,.05,1.009,0,a);
+      box(wood,X+k*(w-.22),y-.55,z,.4,.58,1.02,0,a);
+    }
+    if((s-.5)%8===0 || gap(s-1)||gap(s+1)||s===429.5)trestle(w,y,z);
+    if(s<418 && (s-.5)%10===4 && w>4 && (s<340||s>414)) {
+      for(const k of sides) box(white,X+.53*k,y+.044,z,1.38,.035,.32,-k*.52,a);
+    }
+  }
+  for(const s of [5,finish])for(let i=0;i<40;i++){
+    const row=Math.floor(i/20);
+    box((row+i)%2?navy:white,X+i%20-9.5,H(s)+.065,Z(s+row),1,.045,1);
+  }
+  // Four alternating single sweepers, shown at different phases.
+  [16,33,50,67].forEach((s,i)=>{
+    const x=X+(i%2?2:-2),z=Z(s),a=[.28,-.57,.65,-.19][i];
+    const at=r=>[x+r*Math.cos(a),3.69,z+r*Math.sin(a)];
+    cyl(navy,x,3.15,z,1.13,.3);cyl(gold,x,3.74,z,.87,1.12);
+    cyl(pink,x,4.35,z,.76,.21);cyl(white,x,4.48,z,.37,.07);
+    for(const k of sides){
+      bar(0xff357f,at(.68*k),at(7.2*k),.41);
+      for(const r of [2,4,6])bar(white,at(k*(r-.24)),at(k*(r+.24)),.425);
+      ball(0xff8628,...at(k*7.2),.54,.54,.54);
+    }
+  });
+  const colors=[0xf34b53,0x168cda,0xffae12,0x64bc33,0x9259d6];
+  for(const s of [94,117,140])for(let i=-2;i<=2;i++) {
+    const x=X+i*4,z=Z(s),c=colors[i+2];
+    soft(c,x,5.18,z,3.92,4.36,.68);
+    for(const k of sides){
+      box(c,x+k*1.79,5.18,z,.31,4.28,.94);
+      box(c,x,5.18+k*1.99,z,3.84,.32,.93);
+      for(const f of sides){
+        box(0xffedba,x,5.18,z+f*(.4+.046*k),.23,4.46,.082,0,0,k*.73);
+        for(const h of [3.22,7.13])put('pin',navy,x+k*1.75,h,z+f*.49,.108,.09,.108,0,pi/2);
+      }
+    }
+  }
+  [171,188,205,222].forEach((s,i)=>{
+    const z=Z(s),a=[-.49,.72,-.28,.52][i],x=X+6*Math.sin(a),y=10.1-6*Math.cos(a);
+    box(navy,X,10.18,z,11,.63,.82);
+    for(const k of sides){
+      const u=X+k*4.8;
+      cyl(wood,u,5.31,z,.38,10.98);
+      for(const h of [3,9.8,10.84])cyl(gold,u,h,z,.49,.28);
+      bar(wood,[u,2,z],[X+k*3,2.54,z],.31);
+      bar(navy,[X,10.1,z+k*.45],[x,y,z+k*.45],.15);
+      cyl(gold,x,y,z+k*1.15,1.53,.32,0,pi/2);
+      cyl(navy,x,y,z+k*1.35,1.25,.14,0,pi/2);
+      cyl(gold,x,y,z+k*1.45,.56,.15,0,pi/2);
+    }
+    cyl(gold,X,10.1,z,.62,1.46,0,pi/2);cyl(0x466784,x,y,z,1.46,2.3,0,pi/2);
+  });
   function barrel(x,y,z,a) {
     const axis=t=>[x+t*Math.cos(a),y,z-t*Math.sin(a)];
     cyl(dark,x,y,z,1.52,3.64,a,0,pi/2);
@@ -102,38 +111,81 @@ function buildBoardwalk({models, layout}) {
       cyl(dark,...axis(k*1.91),.23,.08,a,0,pi/2);
     }
   }
-  for(let i=0;i<26;i++) {
-    const z=.5-i,y=3+.23*Math.min(i+.5,25.5-i),a=Math.atan(i<13?.23:-.23);
-    box(dark,X,(y+1.05)/2,z,25.95,y-1.47,1);
-    plank(X,y,z,26,a);
-    if(i%5===0) for(const s of sides) post(X+s*12.57,z,y);
-    if(i%3===1) {
-      const x=X+[-9,0,8,-5,5,-9,0,9,-5][(i-1)/3];
-      if(i%2) rock(i%4===1?0x987760:0xba9372,x,y+1.56,z,1.93,1.91,2.01,i,.4);
-      else barrel(x,y+1.7,z,i%4?.45:-.56);
+  [-5,2,6,-2,-6,3,0,6,-4].forEach((dx,i)=>{
+    const s=243+i*10,x=X+dx,z=Z(s);
+    if(i%2)barrel(x,H(s)+1.71,z,i%4===1?.16:-.17);
+    else rock(i%4?0x90736a:0xb18769,x,H(s)+1.54,z,1.68,1.7,1.68,i,.4);
+  });
+  for(const s of pads)for(let i=0;i<5;i++){
+    const x=X+4*i-8,z=Z(s),y=H(s),c=i===0&&s!==403?gold:0x53d346;
+    soft(navy,x,y+.14,z,3.88,.29,3.72);soft(c,x,y+.32,z,3.73,.25,3.59);
+    for(const dz of [-.66,.66])for(const k of sides)box(white,x+k*.55,y+.47,z+dz,1.48,.06,.36,-k*.58);
+  }
+  // The descent starts beyond the original finish. Keep the road datum fixed.
+  const left=X+10,right=joint.x-12,run=right-left,drop=H(finish)-joint.y;
+  const pitch=-Math.atan2(drop,run),length=Math.hypot(run,drop),gz=joint.z;
+  const rampHeight=x=>H(finish)-drop*Math.min(1,(x-left)/run);
+  for(let x=left+.5;x<joint.x;x++){
+    const y=rampHeight(x),a=x<right?pitch:0,d=x<right?length/run:1;
+    box(pick(boards),x+.15*Math.sin(a),y-.15*Math.cos(a),gz,d-.018,.3,14,0,0,a);
+    box(dark,x+.51*Math.sin(a),y-.51*Math.cos(a),gz,d,.46,13.95,0,0,a);
+    for(const k of sides)box(Math.floor(x/2)%2?teal:white,x,y+.04,gz+k*6.68,d,.075,.51,0,0,a);
+    if(x<right && (x-left-.5)%9===4)for(const k of sides)box(white,x,y+.09,gz+k*.56,.39,.055,1.5,-k*.6,0,a);
+  }
+  for(const k of sides){
+    const z=gz+k*6.8;
+    for(let x=left;x<=right;x+=8){
+      const y=rampHeight(x);pile(x,y,z);cyl(wood,x,y+.65,z,.23,1.55);cyl(gold,x,y+1.5,z,.27,.17);
+      if(x<right)bar(rope,[x,y+1.24,z],[x+8,rampHeight(x+8)+1.24,z],.098);
     }
   }
-  // E. Staggered spring pads and the open gap before the landing.
-  for(const [dx,z] of [[-6,-32],[6,-32],[0,-39],[-6,-45],[6,-45],[0,-55],[6,-62]]) {
-    const x=X+dx,c=dx>0?0xffbc13:0x4ccc4c;
-    cyl(navy,x,3.19,z,2.61,.38);
-    for(let i=0;i<6;i++) {
-      const a=i*pi/3;
-      cyl(0x7997a6,x+2.03*Math.cos(a),3.63,z+2.03*Math.sin(a),.33,.59);
+  // Festival bunting at the stage boundaries; the middle stays open.
+  // Keep both exit edges clear: the finish banner faces the incoming course,
+  // seven units before the right turn, never through the descending span.
+  for(const s of [0,77,149,234,330,413]){
+    const y=H(s),z=Z(s),tint=accent(s);
+    for(const k of sides){
+      const x=X+10.15*k;pile(x,y,z);cyl(wood,x,y+4.14,z,.22,8.6);
+      cyl(gold,x,y+8.56,z,.36,.29);lantern(x-k*.85,y+6.42,z);
+      bar(wood,[x,y+7.27,z],[x-k*1.34,y+7.27,z],.11);
     }
-    cyl(c,x,4,z,2.68,.47);cyl(navy,x,4.26,z,2.12,.12);cyl(c,x,4.38,z,1.77,.16);
-    for(const k of sides) box(white,x+k*.52,4.49,z,1.44,.08,.43,-k*.65);
+    const cord=u=>[X+u,y+7.1+.011*u*u,z];
+    for(let j=-7;j<=7;j++){
+      const u=j*1.34,[x,h]=cord(u);bar(navy,cord(u-.67),cord(u+.67),.048);
+      const c=[tint,white,gold,red][(j+8)%4];
+      for(const k of sides)put('sail',c,x,h,z,.28,1.36,.66,k*pi/2,pi);
+    }
   }
-  // Local harbour dressing.
-  for(let i=0;i<22;i++) plank(-55,2.45,1+i,5);
-  for(const z of [1,12,22]) {
+  for(const [x,z,c] of [[-61,6.5,red],[-61,17,blue],[-46,39,gold],[-126,-24,teal],[-193,328,red],[-131,311,blue],[-192,240,gold],[-132,177,red],[-202,112,teal],[-127,64,gold],[-192,12,blue]])sailboat(x,z,c);
+  lighthouse(-211,366);lighthouse(-117,230);lighthouse(-210,-47);lighthouse(-31,69);
+  // Small stilt villages frame the long open-water sections without narrowing them.
+  for(const [x,z,side,count] of [[-128,332,-1,3],[-192,273,1,4],[-129,204,-1,3],[-193,145,1,3],[-125,22,-1,4]]){
+    const len=count*11+4;
+    box(dark,x,2.28,z,16,1.1,len);
+    for(let n=0;n<len;n++)box(pick(boards),x,2.88,z+n-len/2+.5,16,.24,.96);
+    for(let j=0;j<count;j++){
+      const v=z+(j-(count-1)/2)*11;
+      models.house(x-side*2,v,side*pi/2);
+      for(const k of sides)pile(x+7*k,3,v);
+      const u=x+side*7.7;
+      post(u,v-5,3);
+      if(j%2===0){
+        box(wood,u+side*3.5,2.48,v,7,.68,3.4);
+        for(const k of sides)post(u+side*6.8,v+1.4*k,2.8);
+      }
+    }
+  }
+  for(let i=0;i<22;i++)plank(-55,2.45,1+i,5);
+  for(const z of [1,12,22]){
     box(wood,-56,1.94,z,13,.55,2);
-    for(const x of [-62,-59,-55,-50]) post(x,z,2.35);
+    for(const x of [-62,-59,-55,-50])post(x,z,2.35);
   }
-  for(const [x,z,c] of [[-61,6.5,red],[-61,17,blue],[-46,39,gold],[-126,-24,teal]]) sailboat(x,z,c);
-  lighthouse(-128,-74);lighthouse(-31,69);
+  for(let i=0;i<36;i++){
+    const z=Z(i*12),x=X+(i%2?-1:1)*(19+2*Math.sin(i));
+    cyl(red,x,.3,z,.51,.86);cyl(white,x,.85,z,.4,.37);ring(0x90e8ee,x,.05,z,1.04);
+  }
   // One roofed gate. Keep both pillars outside the path into B's road.
-  const gx=joint.x-2, gz=joint.z;
+  const gx=joint.x-2;
   for(const s of sides) {
     const z=gz+s*6.45;
     cyl(red,gx,7.98,z,.68,10);
@@ -157,9 +209,5 @@ function buildBoardwalk({models, layout}) {
     box(gold,gx+k*1.21,12,gz,.24,1.73,5.1);
     box(navy,gx+k*1.36,12,gz,.12,1.4,4.76);
     for(let j=-1;j<=1;j++) box(gold,gx+k*1.46,12,gz+j*1.2,.11,.65,.65,0,pi/4);
-  }
-  for(let i=0;i<18;i++) {
-    const z=-62+i*6,x=-105-3*Math.sin(i);
-    cyl(red,x,.3,z,.51,.86);cyl(white,x,.85,z,.4,.37);ring(0x90e8ee,x,.05,z,1.04);
   }
 }

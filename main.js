@@ -2,7 +2,8 @@
 
 // Preview coordinates only. Vehicle clearance is still pending agreement.
 const layout = Object.freeze({
-  deckX: -84,
+  deckX: -159, deckZ: 384,
+  walk: Object.freeze({startZ: 361, finish: 420, pads: Object.freeze([346,365,384,403])}),
   joint: Object.freeze({x: -57, y: 3, z: -59})
 });
 

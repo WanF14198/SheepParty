@@ -2,7 +2,7 @@
 
 function buildSubmarine({T, scene, models, layout}) {
   const {gold, white, navy, box, ball, cyl, ring, bar, pi, put, tau} = models;
-  const X = layout.deckX, Z = 66, steel=0x48698a, trim=0x7793a7, ink=0x14293f;
+  const X = layout.deckX, Z = layout.deckZ, steel=0x48698a, trim=0x7793a7, ink=0x14293f;
   const soft = (...args)=>put('soft',...args);
   // Radius stations from the propeller shaft to the rounded bow. Flatten the
   // upper half so the hull stays below the deck and the descending gangway.
@@ -79,14 +79,15 @@ function buildSubmarine({T, scene, models, layout}) {
     cyl(ink,bridge+u,11.78,Z-1.55,.13,3.36);
     ball(u<0?gold:0xff5b46,bridge+u,13.51,Z-1.55,.44,.48,.44);
   }
+  const end=Z-17;
   for(let i=0;i<10;i++) {
     const y=5.22-i*.24;
-    box(0xa45629,X,y,58.5-i,6,.39,1.06);
-    box(0xe69b52,X,y+.19,58.5-i,6,.1,.93);
-    box(0xffc873,X,y+.19,58.04-i,6,.12,.08);
+    box(0xa45629,X,y,end+9.5-i,6,.39,1.06);
+    box(0xe69b52,X,y+.19,end+9.5-i,6,.1,.93);
+    box(0xffc873,X,y+.19,end+9.04-i,6,.12,.08);
   }
   for(const x of [X+3,X-3]) {
-    for(const h of [0,.72]) bar(h?gold:steel,[x,3.75+h,49],[x,6.12+h,59],.11);
-    for(const z of [49,54,59]) cyl(navy,x,3.62+(z-49)*.24,z,.12,1.69);
+    for(const h of [0,.72]) bar(h?gold:steel,[x,3.75+h,end],[x,6.12+h,end+10],.11);
+    for(const z of [end,end+5,end+10]) cyl(navy,x,3.62+(z-end)*.24,z,.12,1.69);
   }
 }

@@ -5,7 +5,20 @@ function startCamera({T, scene, renderer}) {
   const camera=new T.PerspectiveCamera(48,1,.15,1600), canvas=renderer.domElement;
   camera.rotation.order='YXZ';
   const keys=new Set(), touches=new Map();let dirty=true,initial=true;
-  function resize(){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(devicePixelRatio,1.65));renderer.setSize(innerWidth,innerHeight);if(initial){camera.position.set(-24,198,150).multiplyScalar(Math.max(1,1.42/camera.aspect));camera.lookAt(-5,0,3)}dirty=true}
+  function overview(){
+    const centre=new V(-35,0,143);
+    camera.position.set(-352,352,96).multiplyScalar(Math.max(1,1.58/Math.max(.6,camera.aspect))).add(centre);
+    camera.lookAt(centre);dirty=true;
+  }
+  function resize(){camera.aspect=innerWidth/innerHeight;camera.fov=camera.aspect<.6?64:48;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(devicePixelRatio,1.65));renderer.setSize(innerWidth,innerHeight);if(initial)overview();dirty=true}
+  // Optional viewpoints only; no race state or player input.
+  addEventListener('keydown',e=>{
+    if(e.ctrlKey||e.altKey||e.metaKey||e.repeat||!/^Digit[0-7]$/.test(e.code))return;
+    const i=Number(e.code.slice(-1));initial=i===0;
+    if(initial)return overview();
+    const views=[null,[-142,24,414,-159,4,373],[-155,13,359,-159,4,331],[-159,13,286,-159,4,254],[-153,12,207,-159,5,173],[-156,13,125,-159,9,92],[-150,35,37,-159,17,-7],[-177,36,-49,-113,8,-59]];
+    const v=views[i];camera.position.set(...v.slice(0,3));camera.lookAt(...v.slice(3));dirty=true;
+  });
   resize();addEventListener('resize',resize);
   addEventListener('keydown',e=>keys.add(e.code));addEventListener('keyup',e=>keys.delete(e.code));
   function clear(){keys.clear();touches.clear()}
