@@ -25,7 +25,18 @@ function startCamera(world){
   $('detail').textContent=mode==='done'?`${names[id]} · ${Math.ceil(game.t-(practice?31:0))} 秒 · 已记录本局到达顺序`:'闪电加速 3 秒 · 蓝盾抵挡一次攻击';
 
  }
+ // Short synthesized impact sounds; unlock only from a user gesture.
+ let audio;
+ function sound(e){
+  if(!e.local||!audio||audio.state!=='running')return;
+  const [from,to,len]=({boom:[180,35,.26],bash:[245,51,.13],kick:[360,86,.11],block:[830,340,.17],speed:[310,960,.18],shield:[490,740,.21]})[e.kind];
+  const tone=audio.createOscillator(),gain=audio.createGain(),now=audio.currentTime;
+  tone.type='triangle';tone.frequency.setValueAtTime(from,now);tone.frequency.exponentialRampToValueAtTime(to,now+len);
+  gain.gain.setValueAtTime(.001,now);gain.gain.linearRampToValueAtTime(.24,now+.004);gain.gain.exponentialRampToValueAtTime(.001,now+len);
+  tone.connect(gain).connect(audio.destination);tone.start(now);tone.stop(now+len);
+ }
  function start(short){
+  if(window.AudioContext){audio??=new AudioContext();if(audio.state==='suspended')audio.resume().catch(()=>{})}
   if(state==='menu'){id=picker.id;picker.hide();cam.fov=52;resize()}
   practice=short;game=R.create(short);change('play');hud()}
  function pause(){if(state==='play')change('pause')}
@@ -59,6 +70,24 @@ function startCamera(world){
   if(e.shot)return `⚽ ${a} 一脚送 ${b} 下海！`;
   return [`${a} 请 ${b} 喝了口海水！`,`${a} 把 ${b} 顶去游泳了！`,`${a} 一顶，${b} 扑通！`,`${a} 给 ${b} 办了张泳卡！`][e.variant];
  }
+ let lastFeed;
+ function notices(p){
+  const latest=game.feed.at(-1),feed=$('feed');
+  if(latest!==lastFeed||feed.childElementCount!==game.feed.length){
+   const previous=lastFeed;lastFeed=latest;
+   feed.replaceChildren(...game.feed.slice().reverse().map((e,i)=>{
+    const row=document.createElement('div');row.textContent=bulletin(e);
+    if(!i&&e!==previous)row.className='pop';
+    return row;
+   }));
+  }
+  for(const [key,total,label] of [['rush',3,'⚡ 加速'],['shield',6,'◆ 护盾']]){
+   const el=$(key);el.hidden=!p[key]||!!p.dead;
+   if(!el.hidden){el.textContent=label+' '+p[key].toFixed(1)+'s';el.style.setProperty('--left',100*p[key]/total+'%')}
+  }
+  for(const e of game.effects)if(!e.played){sound(e);e.played=true}
+  $('fire').classList.toggle('loaded',game.canShoot(p)&&!p.cd&&!p.lock);
+ }
  function hud(){const p=game.players[0],t=game.t,s=p.s,deck=t<30&&s<-16;
   const label=p.turn?'出口引桥':s<0?'登岸阶梯':s<77?'旋转横杆':s<149?'真假门':s<234?'摆锤窄桥':s<330?'滚石长坡':'弹射断桥';
   $('count').textContent=game.ready?Math.ceil(game.ready/60):t-(practice?31:0)<.6?'出发！':'';
@@ -67,12 +96,12 @@ function startCamera(world){
   $('bar').style.width=(deck?t/30:R.clamp(R.progress(p)/532,0,1))*100+'%';
   $('rank').textContent=deck?'抢占阶梯口':`第 ${1+game.players.filter(q=>R.progress(q)>R.progress(p)).length} / 8`;
   $('note').textContent=$('count').textContent?'':p.dead?(p.cp?'落水 · 返回检查点':'落水 · 救生圈送回艇尾'):t<game.until?game.msg:deck&&R.slope(t)<=0?'阶梯转为下坡，可以登岸！':s<-6&&s>=-16&&R.slope(t)>0?'上坡会滑，准备再跳！':t<3?'靠近足球，按头顶键或 J 爆射':s<-16&&!deck?(p.x<-2.5?'向右靠近阶梯 →':p.x>2.5?'← 向左靠近阶梯':'向前登岸'):'';
-  $('status').textContent=[p.shield?`护盾 ${Math.ceil(p.shield)}s`:'',p.rush?`加速 ${Math.ceil(p.rush)}s`:''].filter(Boolean).join(' · ');
+  notices(p);
   const air=p.y>0||p.v>0,busy=p.dead||p.lock;
   meter('fire',busy||p.dive?0:1-p.cd/R.cooldown,game.canShoot(p)?'爆射':'头顶');
   const remaining=(p.v+Math.sqrt(p.v*p.v+46*Math.max(0,p.y)))/23;
   meter('jump',busy?0:air?1-remaining/(p.boost?1.1:.79):1,p.boost?'弹射中':p.dive?'飞扑中':air?'飞扑':'跳跃');
-  $('feed').textContent=game.feed.map(bulletin).join('\n');
+
  }
  function frame(now){const dt=Math.min(.2,Math.max(0,(now-last)/1000));last=now;
   if(state==='play'){acc+=dt;while(acc>=1/60&&state==='play'){acc-=1/60;step()}hud()}

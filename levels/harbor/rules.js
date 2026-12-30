@@ -19,31 +19,64 @@ const HarborPlay=window.HarborPlay=(()=>{
   const distance=(a,b)=>hypot(a.x-b.x,projected(a.s,g.t)-projected(b.s,g.t));
   const floor=p=>height(p.s,p.x,g.t),level=p=>floor(p)+p.y;
   const ball={x:-9+13*random(),s:-23+(random()-.5)*1.2,vx:0,vs:0,hot:0,owner:-1};
-  const g={feed:[],players,rows,ball,ready:180,t:practice?31:0,frame:practice?1860:0,rocks:Array.from({length:9},()=>({})),arrivals:[],msg:'',until:0,step};
+  const g={effects:[],feed:[],players,rows,ball,ready:180,t:practice?31:0,frame:practice?1860:0,rocks:Array.from({length:9},()=>({})),arrivals:[],msg:'',until:0,step};
   function tell(p,text){if(!p.i){g.msg=text;g.until=g.t+1.35}}
-  function hit(p,x,s,text,source=null,shot=false){
-   if(p.safe||p.dead||p.done)return;
-   if(p.shield){p.shield=0;p.safe=1.25;tell(p,'护盾挡下了！');return}
-   p.credit=source===null?null:{source,shot,until:g.t+1.55};
-   Object.assign(p,{vx:x,vs:s,v:shot?9:6,lock:shot?.68:.48,safe:1.22,boost:0,dive:false});tell(p,text);
+  function pulse(kind,x,y,s,local){g.effects.push({kind,x,y,s,local,t:g.t})}
+  function hit(p,x,s,text,source=null,shot=false,direct=false){
+   if(p.dead||p.done)return false;
+   // A direct shot beats ordinary stagger immunity, never rescue protection.
+   const blocked=p.safe&&(!direct||p.rescued>g.t||p.guarded>g.t);
+   if(blocked||p.shield){
+    if(!blocked){p.shield=0;p.safe=1.25;p.guarded=g.t+1.25;tell(p,'护盾挡下了！')}
+    if(source!==null||!blocked){
+     pulse('block',p.x,level(p)+1,projected(p.s,g.t),!p.i||source===0);
+     if(source!==null)tell(players[source],blocked?'对手保护中！':'被护盾挡下！');
+    }
+    return false;
+   }
+   const head=source!==null&&!shot;
+   p.credit=source===null?null:{source,shot,until:g.t+(head?.72:1.55)};
+   Object.assign(p,{vx:x,vs:s,v:direct?9:head?3.3:6,lock:direct?.47:shot?.32:head?.16:.48,safe:1.22,boost:0,dive:false,head:0,shot:0});
+   tell(p,text);return true;
+  }
+  function explode(b,target){
+   const kicker=players[b.owner];let count=0,local=!kicker.i;
+   for(const q of players){
+    if(q===kicker||q.dead||q.done||q.s>=-16||q.y>1.85||distance(q,b)>3.15)continue;
+    const direct=q===target,a=direct?Math.atan2(b.vx,b.vs):Math.atan2(q.x-b.x,q.s-b.s),power=direct?38:21;
+    if(hit(q,power*sin(a),power*cos(a),direct?'被足球轰飞！':'被冲击波震开！',b.owner,true,direct))count++;
+    if(!q.i)local=true;
+   }
+   pulse('boom',target.x,6.62,target.s,local);
+   if(count)tell(kicker,count>1?`爆射！一脚击飞 ${count} 只羊！`:'爆射命中！');
+   b.hot=b.vx=b.vs=0;b.wait=.95;
   }
   function nearby(p){return players.filter(q=>q!==p&&!q.dead&&!q.done&&abs(level(q)-level(p))<1.85).sort((a,b)=>distance(a,p)-distance(b,p))[0]}
   function attack(p){
    if(p.cd||p.lock||p.dive)return;
    const q=nearby(p);p.cd=cooldown;
-   if(canShoot(p)&&q){
-    const a=Math.atan2(q.x+.055*q.vx-ball.x,projected(q.s,g.t)+.055*q.vs-ball.s);
-    p.shot=.32;
-    Object.assign(ball,{owner:p.i,target:q.i,vx:31*sin(a),vs:31*cos(a),hot:.95});tell(p,'足球爆射！');return;
+   if(canShoot(p)){
+    const goal=target(p),lead=Math.min(.28,distance(goal,ball)/31);
+    const a=Math.atan2(goal.x+lead*goal.vx-ball.x,goal.s+lead*goal.vs-ball.s);
+    p.shot=.32;p.fx=sin(a);p.fs=cos(a);
+    Object.assign(ball,{owner:p.i,target:goal.i,vx:31*p.fx,vs:31*p.fs,hot:.95});
+    pulse('kick',ball.x,6,ball.s,!p.i);tell(p,'足球爆射！');return;
    }
-   p.head=.34;
+   p.head=.22;
    if(q&&distance(p,q)<2.85){
     const a=Math.atan2(q.x-p.x,q.s-p.s);
     p.fx=sin(a);p.fs=cos(a);
-    hit(q,14*p.fx,14*p.fs,'被顶飞了！',p.i);tell(p,'头顶命中！');
+    if(hit(q,13*p.fx,13*p.fs,'被顶开了！',p.i)){
+     pulse('bash',q.x-.75*p.fx,level(q)+1.45,projected(q.s,g.t)-.75*p.fs,!p.i||!q.i);
+     tell(p,'头顶命中！');
+    }
    }
   }
-  function canShoot(p){return g.t<30&&!p.dead&&!ball.hot&&p.s<-16&&p.y<1.2&&distance(p,ball)<2.6}
+  function target(p){
+   return players.filter(q=>q!==p&&!q.done&&!q.dead&&q.s<-16&&q.y<=1.16)
+    .sort((a,b)=>Number(a.rescued>g.t)-Number(b.rescued>g.t)||distance(a,ball)-distance(b,ball))[0];
+  }
+  function canShoot(p){return g.t<30&&!p.dead&&!ball.wait&&!ball.hot&&p.s<-16&&p.y<1.2&&distance(p,ball)<2.6&&!!target(p)}
   g.canShoot=canShoot;
   function boundBall(){
    const b=ball;
@@ -60,6 +93,14 @@ const HarborPlay=window.HarborPlay=(()=>{
   }
   function moveBall(dt){
    const b=ball;
+   if(b.wait){
+    b.wait=Math.max(0,b.wait-dt);
+    if(b.wait)return;
+    for(let i=0;i<24;i++){
+     b.x=-9+13*random();b.s=-23+(random()-.5)*4;
+     if(players.every(q=>q.dead||distance(q,b)>2))break;
+    }
+   }
    // Substeps also resolve stationary contact, not just high speed shots.
    for(let k=0;k<4;k++){
     b.x+=b.vx*dt/4;b.s+=b.vs*dt/4;boundBall();
@@ -77,8 +118,7 @@ const HarborPlay=window.HarborPlay=(()=>{
       b.vx=31*sin(aim);b.vs=31*cos(aim);boundBall();continue;
      }
      if(b.hot&&q.i!==b.owner){
-      hit(q,b.vx*1.04,b.vs*1.04,'被足球轰飞！',b.owner,true);
-      b.hot=0;b.vx*=-.17;b.vs*=-.17;
+      explode(b,q);return;
      }
      b.x=q.x+nx*r;b.s=q.s+ns*r;
      if(!b.hot){const push=Math.max(0,(q.vx-b.vx)*nx+(q.vs-b.vs)*ns);b.vx+=nx*push;b.vs+=ns*push}
@@ -128,10 +168,11 @@ const HarborPlay=window.HarborPlay=(()=>{
    const dt=1/60,t=g.t=++g.frame/60;
    if(g.frame===1800&&players[0].s<-16)tell(players[0],'阶梯放下！向前冲');
    g.rocks.forEach((b,i)=>{const d=t*8+i*10;b.s=324-d%90;b.x=6.3*sin(i*4.5+Math.floor(d/90)*2)});
+   g.effects=g.effects.filter(e=>t-e.t<.4);
    g.feed=g.feed.filter(e=>e.until>t);
    for(const p of players){
     if(p.done)continue;
-    if(p.dead){if(!--p.dead)Object.assign(p,{x:p.fall.tx,s:p.fall.ts,y:0,v:0,vx:0,vs:0,safe:1.7,shield:0,rush:0,boost:0,lock:0,dive:false});continue}
+    if(p.dead){if(!--p.dead)Object.assign(p,{x:p.fall.tx,s:p.fall.ts,y:0,v:0,vx:0,vs:0,rescued:t+1.7,safe:1.7,shield:0,rush:0,boost:0,lock:0,dive:false});continue}
     for(const key of ['lock','cd','safe','shield','rush','boost','head','shot'])p[key]=Math.max(0,p[key]-dt);
     let {x=0,go=0,jump,fire}=p.i?bot(p):input;
     const n=Math.max(1,hypot(x,go));x/=n;go/=n;
@@ -141,7 +182,7 @@ const HarborPlay=window.HarborPlay=(()=>{
      if(jump&&!p.boost){if(!p.y&&!p.v)p.v=9;else if(!p.dive){p.dive=true;p.v=Math.max(2,p.v);p.vx=p.fx*14;p.vs=p.fs*14}}
 
      const k=(p.dive?1.15:p.y?5:14)*dt,speed=p.speed*(p.rush?1.42:1);
-     if(!p.head&&hypot(x,go)>.1){p.fx=x/hypot(x,go);p.fs=go/hypot(x,go)}
+     if(!p.head&&!p.shot&&hypot(x,go)>.1){p.fx=x/hypot(x,go);p.fs=go/hypot(x,go)}
      if(fire)attack(p);
      p.vx+=(x*speed-p.vx)*k;if(!p.boost)p.vs+=(go*speed-p.vs)*k;
     }
@@ -178,7 +219,7 @@ const HarborPlay=window.HarborPlay=(()=>{
     }
     if(p.turn||p.s<0)continue;
     if(!p.y)for(const c of [77,149,180,198,214,234,270,300,330,360,379,398])if(p.s>=c&&p.cp<c)p.cp=c;
-    items.forEach(([s,x,blue],i)=>{if(!p.taken.has(i)&&abs(s-p.s)<1&&abs(x-p.x)<1.5&&p.y<2.1){p.taken.set(i,t);if(blue)p.shield=6;else p.rush=3;tell(p,blue?'护盾 · 挡一次攻击':'加速 3 秒')}});
+    items.forEach(([s,x,blue],i)=>{if(!p.taken.has(i)&&abs(s-p.s)<1&&abs(x-p.x)<1.5&&p.y<2.1){p.taken.set(i,t);if(blue)p.shield=6;else p.rush=3;pulse(blue?'shield':'speed',p.x,level(p)+1,p.s,!p.i);tell(p,blue?'护盾 · 挡一次攻击':'加速 3 秒')}});
     for(const f of fans){const a=t*f.w,dx=p.x-f.x,dz=p.s-f.s,r=dx*cos(a)+dz*sin(a);if(abs(r)<7.55&&abs(dz*cos(a)-dx*sin(a))<.85&&p.y<1)hit(p,-sin(a)*Math.sign(r*f.w)*9,-6,'跳过粉色横杆！')}
     doors.forEach((s,k)=>{if(old<s-.65&&p.s>=s-.65){const d=rows[k][clamp(Math.floor((p.x+10)/4),0,4)];if(!d.good||abs(p.x-(rows[k].indexOf(d)*4-8))>1.2){p.s=s-.8;p.vs=-5;p.lock=.26;tell(p,d.good?'对准门中央':'假门！换一扇')}else if(!d.seen)tell(p,'撞开真门！');if(!d.good||p.s>=s-.65){if(!d.seen)d.at=t;d.seen=true}}});
     for(const s of swings){const a=swing(s,t);if(hypot(p.s-s,p.x-6*sin(a),p.y+.85-(7.1-6*cos(a)))<2)hit(p,Math.sign(cos(t*2+s))*10,-3,'摆锤！等它荡开')}
