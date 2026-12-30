@@ -280,7 +280,7 @@ function startCamera(world){
       if(!$('garage').hidden)garage.update(dt,clock);
       renderer.render(scene,camera);
     }else if(mode==='grid'){
-      const occupied=grid.update(dt,clock);
+      const occupied=grid.update(dt,clock,now);
       renderer.render(scene,camera);
       if(occupied){seats=occupied;countdown()}
     }else if(mode!=='result'){

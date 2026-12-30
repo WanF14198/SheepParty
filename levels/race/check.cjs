@@ -11,17 +11,40 @@ const course=env.createCoastCourse(T,{x:-57,y:3,z:-59});
 {
   const gate={x:-57,y:3,z:-59},q=new R.GridQueue(gate);
   const from={x:-58,z:-59},to={x:-56,z:-59};
-  assert(!q.cross(0,to,from));
-  assert(!q.cross(0,{x:-58,z:-52},{x:-56,z:-52}));
-  assert(!q.take(1,2));
-  for(const id of [4,7,6,1,2,0,3,5]){
-    assert(q.cross(id,from,to));
-    assert(!q.cross(id,from,to));
+  assert(!q.cross(0,to,from,0));
+  assert(!q.cross(0,{x:-58,z:-52},{x:-56,z:-52},0));
+  assert(!q.take(1,2,0));
+  const arrival=[4,7,6,1,2,0,3,5];
+  for(const [index,id] of arrival.entries()){
+    const at=index*.25;
+    assert(q.cross(id,from,to,at));
+    assert(!q.cross(id,from,to,at+.3));
+    assert.equal(q.picks[id].deadline,at+4);
   }
-  assert(!q.take(7,0));
-  assert(q.take(4,0));assert(!q.take(7,0));
-  for(let i=1;i<8;i++)assert(q.take(q.turn,i));
-  assert.equal(new Set(q.seats).size,8);assert.equal(q.turn,undefined);
+  // Concurrent windows: late arrivals can confirm while the first player browses.
+  assert(q.preview(4,2,1.9));
+  assert(q.take(5,2,2));
+  assert(!q.take(4,2,2));assert.notEqual(q.picks[4].focus,2);
+  assert(!q.take(5,0,2));assert.equal(q.count,1);
+  assert(q.preview(4,6,3.999));
+  q.expire(4);
+  assert.equal(q.seats[6],4);assert.equal(q.picks[4].lockedAt,4);
+  assert.equal(q.picks[7].slot,-1);
+  assert(!q.take(4,3,4));assert.equal(q.count,2);
+  assert(q.take(7,3,4.249));
+  q.expire(20);
+  assert.equal(q.count,8);assert.equal(new Set(q.seats).size,8);
+  assert(!q.seats.includes(-1));assert.equal(q.picks[3].lockedAt,5.5);
+  // An input on the deadline cannot steal another driver's expired selection.
+  const simultaneous=new R.GridQueue(gate);
+  assert(simultaneous.arrive(3,6));assert(simultaneous.arrive(2,6));
+  assert(!simultaneous.arrive(3,8));assert(!simultaneous.arrive(8,0));
+  assert(!simultaneous.take(3,0,5));
+  assert(simultaneous.preview(3,1,9.99));assert(simultaneous.preview(2,1,9.99));
+  assert(!simultaneous.take(2,0,10));
+  assert.equal(simultaneous.seats[1],3);
+  assert.equal(simultaneous.picks[2].lockedAt,10);
+  assert.equal(simultaneous.count,2);
   const drivers=q.order.map(id=>R.makeSheep(T,id));
   for(let slot=0;slot<8;slot++){
     const kart=R.makeKart(T,slot,null);
@@ -182,7 +205,7 @@ for(let id=0;id<8;id++){
   assert(Math.abs(r.time-r.player.finish-30)<1e-9);
   assert.equal(r.positions()[1].id,4);
 }
-console.log('PASS: arrival order, 64 mounts, motion fallback, eight slots, three poses, landing, six items, CPU use, immunity, three drift boosts, close finish and 30s cutoff.');
+console.log('PASS: four-second concurrent selection, 64 mounts, motion fallback, eight slots, three poses, landing, six items, CPU use, immunity, three drift boosts, close finish and 30s cutoff.');
 
 // Optional comparison: scripted controllers sample the next bend every 150 ms.
 // Inputs are digital steering, drift and use, just like keyboard play.

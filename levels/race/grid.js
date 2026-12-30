@@ -12,29 +12,59 @@
   ];
   const clamp=t=>Math.min(1,Math.max(0,t)),ease=t=>clamp(t)**2*(3-2*clamp(t));
   const mix=(a,b,t)=>a+(b-a)*t;
-  const timeLimit=12;
+  const timeLimit=4;
+  const fallback=[7,0,2,1,3,4,5,6];
 
-  // Local third-stage queue. The driver and the slot are independent IDs.
-  // The simulated approach below can be replaced by authoritative arrival events.
+  // Timings are in seconds on one match clock. A room can supply the first
+  // crossing timestamp directly via arrive(). Previewing never reserves a car.
   class GridQueue{
     constructor(gate){
       this.gate=gate;
       this.order=[];this.seats=Array(cars.length).fill(-1);this.count=0;
+      this.picks=Array(cars.length).fill(null);
     }
-    cross(id,previous,current){
-      if(!Number.isInteger(id)||id<0||id>=cars.length||this.order.includes(id))return false;
+    arrive(id,at){
+      if(!Number.isInteger(id)||id<0||id>=cars.length||this.picks[id]||!Number.isFinite(at))return false;
+      this.picks[id]={at,deadline:at+timeLimit,focus:fallback.find(i=>this.free(i)),slot:-1,lockedAt:null};
+      this.order.push(id);
+      this.order.sort((a,b)=>this.picks[a].at-this.picks[b].at);
+      return true;
+    }
+    cross(id,previous,current,at){
       const g=this.gate;
       if(!(previous.x<g.x&&current.x>=g.x))return false;
       const z=mix(previous.z,current.z,(g.x-previous.x)/(current.x-previous.x));
-      if(!(Math.abs(z-g.z)<=5.64))return false;
-      this.order.push(id);
+      return Math.abs(z-g.z)<=5.64&&this.arrive(id,at);
+    }
+    free(slot){return Number.isInteger(slot)&&this.seats[slot]===-1}
+    preview(id,slot,now){
+      const p=this.picks[id];
+      if(!p||p.slot!==-1||!(now>=p.at&&now<p.deadline)||!this.free(slot))return false;
+      p.focus=slot;
       return true;
     }
-    get turn(){return this.order[this.count]}
-    take(id,slot){
-      if(this.turn===undefined||this.turn!==id||!Number.isInteger(slot)||this.seats[slot]!==-1)return false;
+    commit(id,slot,at){
+      const p=this.picks[id];
+      p.slot=slot;p.lockedAt=at;
       this.seats[slot]=id;this.count++;
-      return true;
+      // A rival may have been looking at this car. Keep their original clock.
+      for(const other of this.picks){
+        if(other&&other.slot===-1&&other.focus===slot)other.focus=fallback.find(i=>this.free(i));
+      }
+    }
+    expire(now){
+      for(const id of this.order){
+        const p=this.picks[id];
+        if(p.slot===-1&&p.deadline<=now){
+          this.commit(id,this.free(p.focus)?p.focus:fallback.find(i=>this.free(i)),p.deadline);
+        }
+      }
+    }
+    take(id,slot,now){
+      // Process earlier deadlines before accepting a tap, even after a stalled frame.
+      this.expire(now);
+      if(!this.preview(id,slot,now))return false;
+      this.commit(id,slot,now);return true;
     }
   }
   R.GridQueue=GridQueue;
@@ -57,7 +87,7 @@
       shadow.scale.set(.58,.71,1);root.add(shadow);
       return {id,driver,shadow};
     });
-    let queue,me,focus,time,startPick,readyTime,canChoose,orders,finishAt,ownCar;
+    let queue,me,focus,time,epoch,canChoose,orders,finishAt,ownCar,shownCount,noticeUntil;
     const pins=cars.map(([name,trait,tint],slot)=>{
       const b=document.createElement('button');
       b.className='pin';b.setAttribute('aria-label',name+' · '+trait);
@@ -67,17 +97,31 @@
       b.onclick=()=>select(slot);
       return b;
     });
-    const free=i=>queue.seats[i]===-1;
-    function select(i){
-      if(!canChoose||!free(i))return;
-      focus=i;
-      $('model').textContent='0'+(i+1)+'  '+cars[i][0];
-      $('trait').textContent=cars[i][1];
-      pins.forEach((p,j)=>{
-        p.disabled=!free(j);
-        p.firstChild.textContent=free(j)?'0'+(j+1):'';
-        p.setAttribute('aria-pressed',i===j);
+    const free=i=>queue.free(i);
+    const inputTime=()=>Math.max(time,(performance.now()-epoch)/1000);
+    function showSelection(){
+      const p=queue.picks[me];
+      if(!p||p.slot!==-1)return;
+      const left=cars.length-queue.count;
+      if(!canChoose){
+        canChoose=true;panel.hidden=$('pins').hidden=false;
+        $('place').textContent='第 '+(queue.order.indexOf(me)+1)+' 个过门';
+      }else if(focus!==p.focus&&!free(focus)){
+        noticeUntil=time+.95;
+      }
+      focus=p.focus;shownCount=queue.count;
+      $('status').textContent='确认即锁定 · 可选 '+left+' 辆';
+      $('prev').disabled=$('next').disabled=left===1;
+      $('model').textContent='0'+(focus+1)+'  '+cars[focus][0];
+      $('trait').textContent=cars[focus][1];
+      pins.forEach((b,j)=>{
+        b.disabled=!free(j);
+        b.firstChild.textContent=free(j)?'0'+(j+1):'';
+        b.setAttribute('aria-pressed',focus===j);
       });
+    }
+    function select(i){
+      if(canChoose&&queue.preview(me,i,inputTime()))showSelection();
     }
     function shift(sign){
       if(!canChoose)return;
@@ -86,19 +130,43 @@
         if(free(j)){select(j);return}
       }
     }
-    function claim(id,slot){
-      if(!queue.take(id,slot))return;
-      const who=people[id];
-      who.slot=slot;who.launch=Math.max(time,who.arrive+1.65);
-      who.board=who.launch+1.12+Math.abs(who.waitZ-slots[slot].z)*.034;
-      if(id===me){
-        ownCar=slot;canChoose=false;panel.hidden=true;marker.visible=false;
+    function board(who,pick){
+      who.slot=pick.slot;who.launch=Math.max(pick.lockedAt,who.arrive+1.65);
+      who.board=who.launch+1.12+Math.abs(who.waitZ-slots[pick.slot].z)*.034;
+      if(who.id===me){
+        ownCar=pick.slot;canChoose=false;panel.hidden=true;marker.visible=false;
         $('pins').hidden=true;
-        $('place').textContent=cars[slot][0];
-        onLock(slot);
+        $('place').textContent=cars[ownCar][0];
+        onLock(ownCar);
       }
     }
-    const lock=()=>{if(canChoose)claim(me,focus)};
+    function resolve(now){
+      // Simulate other players pressing confirm, in timestamp order. They
+      // share the same four-second limit and do not wait for a previous pick.
+      for(const w of orders){
+        const p=queue.picks[w.id];
+        if(!p||w.id===me||p.slot!==-1||w.confirmAt>now)continue;
+        queue.expire(w.confirmAt);
+        const pref=(w.id*5+3)%8;
+        for(let i=0;i<8;i++){
+          const slot=(pref+i)%8;
+          if(free(slot)){queue.take(w.id,slot,w.confirmAt);break}
+        }
+      }
+      queue.expire(now);
+      for(const w of orders){
+        const p=queue.picks[w.id];
+        if(w.slot===-1&&p&&p.slot!==-1)board(w,p);
+      }
+    }
+    function lock(){
+      if(!canChoose)return;
+      const now=inputTime(),requested=focus;
+      resolve(now);
+      if(!canChoose)return;
+      if(queue.take(me,requested,now))board(people[me],queue.picks[me]);
+      else showSelection();
+    }
     $('prev').onclick=()=>shift(-1);$('next').onclick=()=>shift(1);$('lock').onclick=lock;
     function key(e){
       if(!canChoose||e.repeat)return;
@@ -109,10 +177,10 @@
     }
     function begin(player,rank){
       queue=new GridQueue(gate);time=0;me=player;ownCar=-1;
-      startPick=finishAt=readyTime=0;canChoose=false;
+      epoch=performance.now();finishAt=noticeUntil=0;shownCount=-1;canChoose=false;
       root.visible=true;stage.hidden=false;
       panel.hidden=$('pins').hidden=true;marker.visible=false;
-      $('place').textContent='港口牌楼';$('status').textContent='先过门，先选车';
+      $('place').textContent='港口牌楼';$('status').textContent='过门后有 '+timeLimit+' 秒选车';
       orders=people.filter(w=>w.id!==player);
       // Shuffle only the simulated arrivals. Each CPU has a different preference.
       for(let i=orders.length-1;i>0;i--){
@@ -125,6 +193,7 @@
         root.add(d);d.scale.setScalar(1);d.rotation.set(0,-Math.PI/2,0);
         w.slot=-1;w.board=Infinity;w.launch=Infinity;w.seated=false;w.shadow.visible=true;
         w.arrive=.92+(i-rank+1)*.43;
+        w.confirmAt=w.arrive+1.4+(i%4)*.12;
         w.gateZ=gate.z+((i-rank+14)%3-1)*2.74;
         w.waitZ=gate.z+(i-3.5)*2.37;
         w.last={x:gate.x-1,z:w.gateZ};
@@ -142,7 +211,9 @@
       const x=gate.x+Math.min(1,age/1.65)*19;
       const z=mix(gateZ,waitZ,ease(approach));
       const slope=Math.max(0,gate.x-12-x)*14.4/(gate.x-12-(layout.deckX+10));
-      const now={x,z};queue.cross(id,w.last,now);w.last=now;
+      const now={x,z};
+      if(!queue.picks[id])queue.cross(id,w.last,now,w.arrive);
+      w.last=now;
       let moving=age<1.65,hop=0;
       if(time>=w.launch){
         const slot=slots[w.slot],t=clamp((time-w.launch)/(w.board-w.launch));
@@ -165,16 +236,6 @@
       driver.update(clock*(moving?1.46:1),moving?'run':'idle');
     }
 
-    function choose(){
-      const count=queue.count;
-      canChoose=true;startPick=time;
-      $('place').textContent='第 '+(count+1)+' 个过门';
-      $('status').textContent='轮到你选车 · 剩余 '+(8-count)+' 辆';
-      $('pickHint').textContent=count===7?'最后一辆，准备上车！':(navigator.maxTouchPoints?'轻触赛车挑选':'点击赛车或按 ← → 挑选')+'  ·  超时自动确认';
-      $('prev').disabled=$('next').disabled=count===7;
-      $('pins').hidden=panel.hidden=false;
-      select([7,0,2,1,3,4,5,6].find(free));
-    }
     function place(element,x,y,z){
       point.set(x,y,z).project(camera);
       element.style.left=(point.x+1)*50+'%';
@@ -182,7 +243,7 @@
     }
     function view(){
       const p=people[me],z=gate.z,aspect=camera.aspect;
-      const arrive=ease((time-1.35)/1.15),leave=finishAt?ease((time-finishAt)/.9):0;
+      const arrive=ease((time-p.arrive+.43)/.43),leave=finishAt?ease((time-finishAt)/.9):0;
       const x=gate.x+Math.min(19,(time-p.arrive)*19/1.65);
       const distance=Math.max(13.9,23.8/(2*Math.tan(24*Math.PI/180)*aspect));
       const h=Math.sqrt(distance*distance-11.1*11.1);
@@ -207,23 +268,19 @@
         marker.scale.set(2.22,1,1.26);
       }
     }
-    function update(dt,clock){
-      time+=dt;
+    function update(dt,clock,now){
+      // Use the elapsed match clock, not the capped animation dt.
+      time=Math.max(time,(now-epoch)/1000);
       for(const w of orders)person(w,clock);
-      const next=queue.turn;
-      if(next===me&&!canChoose&&time>=2.5)choose();
-      if(next!==undefined&&next!==me&&time>=readyTime){
-        const pref=(next*5+3)%8;
-        for(let i=0;i<8;i++){
-          const slot=(pref+i)%8;
-          if(free(slot)){claim(next,slot);break}
-        }
-        readyTime=time+.165;
-      }
-      if(canChoose){
-        const remain=Math.ceil(startPick+timeLimit-time);
+      resolve(time);
+      const p=queue.picks[me];
+      if(p&&p.slot===-1){
+        if(shownCount!==queue.count)showSelection();
+        const remain=Math.ceil(p.deadline-time);
         $('seconds').textContent=remain+'s';
-        if(remain<=0)lock();
+        $('seconds').classList.toggle('urgent',remain<=1);
+        $('pickHint').textContent=time<noticeUntil?'这辆车已被选走，已切换到空车':
+          queue.count===7?'最后一辆，超时自动上车':(navigator.maxTouchPoints?'轻触赛车挑选':'点击赛车或按 ← → 挑选')+'  ·  超时自动确认';
       }else if(ownCar!==-1){
         const aboard=people.filter(p=>p.seated).length;
         $('status').textContent=aboard===8?'全员就位！':'上车中  '+aboard+' / 8';
