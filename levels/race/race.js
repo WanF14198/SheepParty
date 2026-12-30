@@ -16,7 +16,7 @@
     {item:1.28},                        // lucky
     {speed:.45,turn:1.04,accel:1.06}    // touring
   ].map(s=>({speed:0,turn:1,accel:1,boost:1,impact:1,mass:1,item:1,charge:1,...s}));
-  const turboDuration=1.5,turboCooldown=6;
+  const turboDuration=1,turboCooldown=6;
   // Each source fills a fraction of the remaining speed headroom. A second
   // source always helps, but the total bonus stays below 14 m/s in any order.
   const bonusCap=14;

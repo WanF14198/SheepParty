@@ -138,7 +138,7 @@ for(let id=0;id<8;id++){
   }
   const r=new R.Heat(course,null);
   r.schedule(1,0,true);r.schedule(2,2);
-  assert.equal(R.TURBO_DURATION,1.5);assert.equal(R.TURBO_CD,6);
+  assert.equal(R.TURBO_DURATION,1);assert.equal(R.TURBO_CD,6);
   const a=r.player,b=r.cars[2],launches=()=>r.events.filter(e=>e.car===a&&e.kind==='turbo').length;
   r.drive(b,{turbo:true});assert.equal(b.turboCd,0);
   a.item='shield';r.step({turbo:true});
@@ -178,10 +178,10 @@ for(let id=0;id<8;id++){
   // Isolate the clocks on the starting straight, out of reach of other cars.
   a.s=course.main.marks.grid;a.l=0;a.trackBoost=0;r.drive(a,{turbo:true});
   assert.equal(R.boostCount(a),3);assert.equal(R.speedBonus(a),13.25);
-  for(let i=0;i<77;i++)r.drive(a,{});
-  assert(!a.coinBoost&&a.turbo&&a.rocketBoost&&R.speedBonus(a)===12);
-  for(let i=0;i<13;i++)r.drive(a,{});
-  assert(!a.turbo&&a.rocketBoost&&R.speedBonus(a)===10.5);
+  for(let i=0;i<60;i++)r.drive(a,{});
+  assert(!a.turbo&&a.coinBoost&&a.rocketBoost&&R.speedBonus(a)===12.6875);
+  for(let i=0;i<17;i++)r.drive(a,{});
+  assert(!a.coinBoost&&a.rocketBoost&&R.speedBonus(a)===10.5);
   a.l=20;r.bound(a);
   assert.equal(R.speedBonus(a),0);assert(a.turboCd>0);
 }
