@@ -39,18 +39,24 @@
     let id=0,mode='idle',angle=Math.PI-.32,drag=null;
     const modes=[...panel.querySelectorAll('[data-mode]')];
     for(const b of modes)b.onclick=()=>{mode=b.dataset.mode;select(id)};
-    function mount(i) {
-      const model=drivers[i].root;
-      model.rotation.y=0;model.scale.setScalar(.86);
-      karts[i].seat.add(model);
-    }
+    let order=1,previewKart=null;
+    const ranks=[...$('order').querySelectorAll('button')];
+    for(const button of ranks)button.onclick=()=>{
+      order=Number(button.dataset.rank);
+      if(mode==='drive')select(id);
+      ranks.forEach(b=>b.setAttribute('aria-pressed',b===button));
+    };
     function select(i) {
-      actor.clear();mount(id);
+      actor.clear();
+      if(previewKart){previewKart.setDriver(null);previewKart=null}
       id=(i+8)%8;
       const drive=mode==='drive';
-      if(drive) actor.add(karts[id].root);
-      else {
+      if(drive){
+        previewKart=karts[R.gridSlot(order)];
+        previewKart.setDriver(drivers[id]);actor.add(previewKart.root);
+      }else {
         const body=drivers[id].root;
+        body.rotation.set(0,0,0);body.position.set(0,0,0);
         body.scale.setScalar(1);actor.add(body);
       }
       angle=Math.PI-(drive?.64:.27);
@@ -62,7 +68,8 @@
     function control(){
       $('control').textContent=motion.use?'体感转向 ⇄':'按键转向 ⇄';
       $('control').hidden=!motion.touch;
-      $('hint').textContent=motion.touch?'拖动羊仔旋转 · 过弯按住漂移，松开小喷':'← → 转向　·　空格漂移　·　E 使用道具';
+      const steer=motion.touch?(motion.use?'左右倾斜转向':'按左右键转向'):'← → 转向';
+      $('hint').textContent='自动前进　·　'+steer+'　·　'+(motion.touch?'点闪电加速':'F 加速');
     }
     $('control').onclick=()=>{motion.use=!motion.use;control()};
     turn.onpointerdown=e=>{
@@ -71,20 +78,22 @@
     turn.onpointermove=e=>{if(drag)angle=drag.a+(e.clientX-drag.x)*.014};
     turn.onpointerup=turn.onpointercancel=turn.onlostpointercapture=()=>{drag=null};
     function show(){
+      for(const kart of karts)kart.setDriver(null);
       panel.hidden=false;pedestal.visible=true;control();select(id);
     }
     function hide(){
       panel.hidden=true;pedestal.visible=false;actor.clear();
-      for(let i=0;i<8;i++)mount(i);
-      camera.clearViewOffset();
+      for(const kart of karts)kart.setDriver(null);
+      previewKart=null;camera.clearViewOffset();
     }
     function update(dt,t){
       const rect=turn.getBoundingClientRect(),w=innerWidth,h=innerHeight;
       const drive=mode==='drive';
       actor.rotation.y=angle+Math.sin(t*.86)*.085;
-      karts[id].root.rotation.set(0,0,0);karts[id].root.position.set(0,0,0);
-      if(drive)karts[id].update(dt,3,Math.sin(t*1.85)*.45,false,false,t);
-      else drivers[id].update(t,mode);
+      if(drive){
+        previewKart.root.rotation.set(0,0,0);previewKart.root.position.set(0,0,0);
+        previewKart.update(dt,3,Math.sin(t*1.85)*.45,false,false,t);
+      }else drivers[id].update(t,mode);
       shade.rotation.z=actor.rotation.y;
       camera.fov=36;
       const zoom=Math.max((drive?4.05:3.36)*h/rect.height,4.6*h/rect.width);
@@ -94,6 +103,6 @@
       camera.setViewOffset(w,h,w*.5-rect.left-rect.width*.5,h*.5-rect.top-rect.height*.5,w,h);
     }
     show();
-    return {show,hide,select,update,get id(){return id}};
+    return {show,hide,select,update,get id(){return id},get order(){return order}};
   };
 })(window.SheepRace);

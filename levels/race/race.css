@@ -20,7 +20,11 @@ h1 span{color:#ffdd43}
 #cards button[aria-pressed=true]{border-color:#ffe557;box-shadow:inset 0 0 0 .19rem var(--ink),0 0 0 .17rem var(--ink),0 .42rem var(--ink);transform:translateY(-.32rem)}
 #cards button[aria-pressed=true]:after{content:'✓';position:absolute;bottom:-.42rem;right:-.36rem;display:grid;place-items:center;width:2.45rem;height:2.45rem;background:#ffe337;border:.18rem solid var(--ink);color:var(--ink);border-radius:50%;font-size:1.74rem}
 #cards img{display:block;width:100%;border-radius:19%;pointer-events:none}
-#actions,#actions2{display:flex;gap:1.12rem;margin-top:2.7rem;height:5.45rem}
+#order{display:flex;align-items:center;gap:.45rem;background:#09244a9c;border-radius:2.4rem;padding:.42rem;margin-top:1.65rem;color:#fff;font-size:1.52rem}
+#order span{padding-left:.85rem;flex:1;letter-spacing:.045em}
+#order button{padding:.55rem 0;width:6.19rem;border-radius:2rem}
+#order [aria-pressed=true]{background:#8affed;color:var(--ink)}
+#actions,#actions2{display:flex;gap:1.12rem;margin-top:1.4rem;height:5.45rem}
 #actions button,#actions2 button{flex:1;min-width:0;font-size:1.75rem;border-radius:3rem;background:#edfffc;box-shadow:inset 0 -.42rem #acdcdc,0 .32rem var(--ink);border:.18rem solid var(--ink)}
 #actions .primary,#actions2 .primary{flex:1.48;font-size:2.52rem;background:linear-gradient(#ffe852,#ffca1d);box-shadow:inset 0 -.44rem #f19116,inset 0 .24rem #fff68b,0 .32rem var(--ink)}
 .primary i{font:bold italic 1.26em/.5 Arial;vertical-align:-.04em}
@@ -30,7 +34,7 @@ h1 span{color:#ffdd43}
 .modes{display:flex;padding:.36rem;gap:.14rem;border-radius:3rem;background:#102956e8;color:#eaffff}
 .modes button{padding:.55rem 1.7rem;border-radius:2.4rem;font-size:1.55rem;min-height:3.35rem}
 .modes button[aria-pressed=true]{color:var(--ink);background:#77f8e6}
-.hint{position:absolute;bottom:2.7%;width:48%;text-align:center;color:#fff;font-size:1.17rem;letter-spacing:.045em;text-shadow:0 1px .28rem #0c3563}
+.hint{pointer-events:none;position:absolute;bottom:2.7%;width:48%;text-align:center;color:#fff;font-size:1.17rem;letter-spacing:.045em;text-shadow:0 1px .28rem #0c3563}
 #result{display:grid;place-items:center;background:#091a3e99}
 .summary{width:40rem;border:.32rem solid white;border-radius:2.4rem;padding:1.8rem 2.25rem;text-align:center;background:linear-gradient(145deg,#e9ffff,#b5eaff);box-shadow:0 .62rem #152953}
 .summary h2{font-size:3.2rem;color:#102957;text-shadow:none;margin:.24rem 0 .5rem}
@@ -46,10 +50,27 @@ h1 span{color:#ffdd43}
   main{background:linear-gradient(0deg,#142c53ee 0%,#0d2854aa 35%,transparent 55%)}
   .select{left:50%;top:auto;bottom:5.3%;transform:translateX(-50%)}
   .select .tag,.select h1{display:none}
-  #preview{left:0;bottom:auto;height:calc(94% - 30rem);padding:4vh 0 2.5vh}
+  #preview{left:0;bottom:auto;height:calc(94% - 36rem);padding:4vh 0 2.5vh}
   #name{font-size:2.5rem}
   #actions{margin-top:1.8rem;height:6.25rem}
   .hint{width:100%;bottom:1.35%;font-size:1.3rem}
   .modes button{font-size:1.95rem;padding:.8rem 2.3rem}
   .summary{width:43rem}#ranking li{font-size:1.95rem}
+}
+
+.identity{display:flex;gap:1rem;justify-content:space-between;align-items:center}
+#nick{font:700 max(1.4rem,11px) "Microsoft YaHei UI",sans-serif;user-select:text;-webkit-user-select:text;color:white;border:.17rem solid #a3edff99;border-radius:3rem;padding:.56rem 1rem;width:19.4rem;text-align:center;background:#0a234bc9}
+#nick::placeholder{color:#dcf3ff}
+#nick:focus{outline:.22rem solid #61f0e1}
+#result{justify-items:end;padding-right:max(3.8vw,env(safe-area-inset-right));background:linear-gradient(95deg,transparent 42%,#081941b8 81%)}
+#result .summary{animation:award-in .42s ease-out}
+#ranking li span:first-of-type{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#ranking li span:last-child{white-space:nowrap}
+@keyframes award-in{from{transform:translateY(1.8em);opacity:0}to{transform:translateY(0);opacity:1}}
+@media(max-aspect-ratio:1/1){
+ .identity{justify-content:center;padding-bottom:.95rem}
+ #nick{width:24rem}
+ #preview{height:calc(94% - 41rem)}
+ #result{justify-items:center;align-items:end;padding:0 0 max(3vh,env(safe-area-inset-bottom));background:linear-gradient(transparent 36%,#081941b8 72%)}
+ #result .summary{font-size:1rem}
 }

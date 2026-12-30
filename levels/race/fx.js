@@ -3,7 +3,9 @@
 (function (R) {
   const tau = 2 * Math.PI;
   const white = 0xfffaf0, red = 0xff3453, navy = 0x122144, gold = 0xffce1d;
-  const tints = {ball:0x23e7ff, rocket:0xffac22, magnet:0xe782ff};
+  const tints = {ball:0x23e7ff, rocket:0xffac22,
+    banana:0xffde32, shield:0x39ffc1, reverse:0xff487b};
+  const driftColors = [white,0x42eaff,0xff9e1d,0xff45d0];
 
   // Bake the small models once per race. Each kind then needs just one draw call.
   function pickupGeometry(T, kind) {
@@ -23,10 +25,10 @@
     }
     const disk = (radius,depth,color,z=0) =>
       add(new T.CylinderGeometry(radius,radius,depth,20).rotateX(Math.PI/2),color,0,0,z);
-    const slab = (points,depth,color) => {
+    const slab = (points,depth,color,yaw=0) => {
       const shape = new T.Shape(points.map(([x,y])=>new T.Vector2(x,y)));
       const g = new T.ExtrudeGeometry(shape,{depth,bevelEnabled:false});
-      add(g.translate(0,0,-depth/2),color);
+      add(g.translate(0,0,-depth/2).rotateY(yaw),color);
     };
 
     if (kind==='coin' || kind==='star') {
@@ -81,21 +83,31 @@
         add(new T.SphereGeometry(1,10,6).scale(.15,.15,.062),0x1cbbff,0,.145,sign*.29);
         add(new T.SphereGeometry(.043,6,4),white,-.052,.195,sign*.337);
       }
-    } else if (kind==='magnet') {
-      const arch=[];
-      for (const r of [.684,.343]) {
-        const line=[[r,.22]];
-        for(let j=0; j<=12; j++) line.push([r*Math.cos(j*tau/24),-.051-r*Math.sin(j*tau/24)]);
-        line.push([-r,.22]);
-        arch.push(...(r>.5 ? line : line.reverse()));
+    } else if (kind==='banana') {
+      // Three folded flaps read as a peel both floating and lying on the road.
+      for(let i=0;i<3;i++) {
+        const yaw=tau*i/3;
+        slab([[0,.12],[.15,.05],[.46,-.34],[.76,-.31],[.89,-.16],
+          [.83,-.46],[.44,-.54],[0,-.21]],.23,0xffae0b,yaw);
+        slab([[0,.13],[.15,.09],[.47,-.29],[.76,-.26],[.89,-.16],
+          [.76,-.37],[.42,-.4],[0,-.1]],.249,0xffed43,yaw);
       }
-      slab(arch,.36,red);
-      for(const sign of [-1,1]) {
-        add(new T.BoxGeometry(.37,.115,.376),navy,sign*.514,.274);
-        add(new T.BoxGeometry(.37,.277,.376),0xd9f6ff,sign*.514,.47);
-        add(new T.BoxGeometry(.376,.054,.39),gold,sign*.514,.322);
-      }
-      slab([[.157,.674],[-.201,.251],[-.047,.251],[-.117,-.079],[.18,.343],[.031,.343]],.109,gold);
+      add(new T.CylinderGeometry(.115,.21,.79,9).rotateZ(.18),tints.banana,-.038,.211);
+      add(new T.CylinderGeometry(.155,.12,.15,9).rotateZ(.18),0x804125,-.123,.626);
+    } else if (kind==='shield') {
+      const outline=[[0,.87],[.709,.62],[.617,-.211],[.4,-.54],[0,-.91],
+        [-.4,-.54],[-.617,-.211],[-.709,.62]];
+      slab(outline,.22,white);
+      slab(outline.map(([x,y])=>[x*.862,y*.862]),.25,0x077677);
+      slab(outline.map(([x,y])=>[x*.715,y*.715]),.27,tints.shield);
+      slab([[-.08,.45],[.28,.45],[.047,.079],[.238,.079],[-.19,-.46],
+        [-.07,-.097],[-.265,-.097]],.305,white);
+    } else if (kind==='reverse') {
+      disk(.766,.24,0xb8115e);
+      disk(.699,.265,tints.reverse);
+      const arrow=[[-.51,.105],[.128,.105],[.128,-.064],[.535,.214],
+        [.128,.508],[.128,.341],[-.51,.341]];
+      for(const s of [-1,1])slab(arrow.map(([x,y])=>[x*s,y*s]),.31,white);
     }
 
     const result=new T.BufferGeometry();
@@ -150,10 +162,12 @@
       const cues={
         tick:()=>hit('sine',580,575,.132,.35),
         go:()=>hit('triangle',1130,1170,.49,.42),
-        coin:()=>hit('sine',1250,1840,.153,.33),
         pickup:()=>hit('sine',447,1510,.26,.42),
         speed:()=>hit('noise',1540,0,.47,.36),
-        magnet:()=>hit('triangle',790,138,.37,.247),
+        shield:()=>hit('sine',605,1320,.34,.235),
+        block:()=>hit('triangle',1470,865,.243,.236),
+        banana:()=>hit('sine',305,75,.146,.39),
+        reverse:()=>hit('triangle',626,85,.361,.348),
         bump:()=>hit('triangle',164,44,.154,.54),
         kick:()=>hit('triangle',275,49,.205,.6),
         strike:()=>hit('noise',756,0,.259,.52),
@@ -169,17 +183,33 @@
       }
       focus();
       document.addEventListener('visibilitychange',focus);
+      // Automatic boarding can happen outside a trusted tap. Resume
+      // audio on the first race input if the browser kept this context locked.
+      function unlock(){
+        if(ctx.state==='suspended')focus();
+        if(ctx.state==='running')removeUnlock();
+      }
+      function removeUnlock(){
+        window.removeEventListener('pointerdown',unlock);
+        window.removeEventListener('keydown',unlock);
+      }
+      if(ctx.state==='suspended'){
+        window.addEventListener('pointerdown',unlock);
+        window.addEventListener('keydown',unlock);
+      }
       function update(events) {
         if(ctx.state!=='running')return;
         const t=ctx.currentTime, speed=player.finish||race.done?0:player.v;
-        motor.src.frequency.setTargetAtTime(48+speed*3.76+(player.boost>0?16:0),t,.09);
+        motor.src.frequency.setTargetAtTime(48+speed*3.76+R.speedBonus(player)*2.4,t,.09);
         motor.vol.setTargetAtTime(Math.min(.126,speed*.009),t,.056);
         skid.vol.setTargetAtTime(player.drift&&speed>0 ? .155 : 0,t,.061);
         for(const {type,car,owner} of events) {
-          if(!car||car===player||owner===player) cues[type]?.();
+          // Count-down cues have no car. Ignore remote players' engine events.
+          if(car===player||owner===player||type==='tick'||type==='go') cues[type]?.();
         }
       }
       function dispose(){
+        removeUnlock();
         document.removeEventListener('visibilitychange',focus);
         if(ctx.state!=='closed')ctx.close().catch(()=>{});
       }
@@ -208,12 +238,24 @@
       batches.push(b);
       return b;
     }
-    const pick={};
-    for(const kind of ['coin','ball','rocket','magnet']) {
-      const n=race.pickups.filter(p=>p.kind===kind).length;
-      pick[kind]=batch(kind,pickupGeometry(T,kind),lit,Math.max(1,n+(kind==='ball'?16:0)));
+    // Scenic coins are never inserted into the simulation's pickup list.
+    const {main,cut,coins}=race.course,decor=[];
+    function coin(road,s,l,h){
+      decor.push({...road.at(s,l,h),s,cut:road===cut});
     }
-    const rings=batch('Halo',new T.RingGeometry(.924,1,28),bright,3*race.pickups.length+8);
+    for(const [s,l] of coins)for(let i=0;i<4;i++)coin(main,s+i*3.38,l,1.35);
+    for(let i=0;i<5;i++)coin(cut,cut.marks.ramp+1+i*2.65,0,1.22+Math.sin(i*Math.PI/4)*2.5);
+    const coinMesh=batch('Scenic coins',pickupGeometry(T,'coin'),lit,decor.length);
+    const pick={};
+    for(const kind of Object.keys(tints)) {
+      const n=race.pickups.filter(p=>p.kind===kind).length;
+      const spare=kind==='reverse'?24:kind==='ball'||kind==='banana'?16:0;
+      pick[kind]=batch(kind,pickupGeometry(T,kind),lit,Math.max(1,n+spare));
+    }
+    const rings=batch('Halo',new T.RingGeometry(.924,1,28),bright,3*race.pickups.length+48);
+    const film=new T.MeshBasicMaterial({transparent:true,opacity:.15,color:tints.shield,depthWrite:false});
+    const bubbles=batch('Shield',new T.SphereGeometry(1,18,10),film,race.cars.length);
+    const arcs=batch('Shield bands',new T.RingGeometry(.968,1,18,1,0,tau*.34),bright,2*race.cars.length);
     const chips=batch('Burst',new T.BoxGeometry(),bright,240);
     const trail=batch('Trail',new T.IcosahedronGeometry(1,0),bright,144);
     const stars=batch('Impact',pickupGeometry(T,'star'),lit,48);
@@ -230,28 +272,48 @@
       b.setMatrixAt(b.count++,dummy.matrix);
     }
 
+    function drawCoins() {
+      const player=race.player;
+      for(const p of decor){
+        const dx=player.x-p.x,dz=player.z-p.z;
+        if(dx*dx+dz*dz>98*98)continue;
+        // Keep passed decorations out of the space between the kart and camera.
+        const scale=p.cut===player.cut?T.MathUtils.smoothstep(p.s-player.s,-2,0):1;
+        if(!scale)continue;
+        const y=p.y+.095*Math.sin(time*3.4+p.x*.46);
+        place(coinMesh,p.x,y,p.z,p.yaw-Math.PI/2+time*2.56+p.s*.057,0,0,.68*scale);
+      }
+    }
     function drawPickups() {
       const player=race.player;
       for(const p of race.pickups) {
         const dx=player.x-p.x, dz=player.z-p.z;
-        if(!p.active || dx*dx+dz*dz>98*98)continue;
+        if(!p.active || (p.taken&(1<<player.id)) || dx*dx+dz*dz>98*98)continue;
         const wave=Math.sin(time*3.4+p.x*.46);
         const face=(p.yaw??0)-Math.PI/2;
-        if(p.kind==='coin'){
-          place(pick.coin,p.x,p.y+wave*.095,p.z,face+time*2.56+(p.s||0)*.057,0,0,1);
-          continue;
-        }
         const y=p.y+.132*wave, angle=face+.41*wave;
         const tint=tints[p.kind],size=player.item ? .91 : 1.06;
-        place(pick[p.kind],p.x,y,p.z,angle,0,p.kind==='ball'?time*1.5:-.28-wave*.11,size);
+        const roll=p.kind==='ball'?time*1.5:p.kind==='rocket'?-.28-wave*.11:wave*.14;
+        place(pick[p.kind],p.x,y,p.z,angle,0,roll,size);
         place(rings,p.x,y,p.z,angle,0,0,1.138*size,1.138*size,1,tint);
         place(rings,p.x,y,p.z,angle,0,0,1.035*size,1.035*size,1,white);
         place(rings,p.x,p.y-1.402,p.z,face,Math.PI/2,0,1.14,1.14,1,tint);
       }
     }
     function drawShots() {
+      for(const p of race.bananas) {
+        const scale=Math.min(1,p.age*8,(p.life-p.age)*4);
+        if(scale<=0)continue;
+        place(pick.banana,p.x,p.y+.62*scale,p.z,p.yaw,0,0,1.12*scale);
+        const radius=(1.07+.09*Math.sin(time*9))*scale;
+        place(rings,p.x,p.y+.13,p.z,p.yaw,Math.PI/2,0,radius,radius,1,p.owner===race.player?gold:red);
+      }
       for(const f of race.shots) {
-        place(pick.ball,f.x,f.y,f.z,time*6,time*14,0,1.05);
+        const reverse=f.kind==='reverse';
+        if(reverse) {
+          const face=Math.atan2(race.player.x-f.x,race.player.z-f.z);
+          place(pick.reverse,f.x,f.y,f.z,face,0,time*5,1);
+        } else place(pick.ball,f.x,f.y,f.z,time*6,time*14,0,1.05);
         const u=Math.min(1,f.age/f.duration);
         for(let i=1;i<=9;i++) {
           const weight=Math.max(0,1-i*.014/f.age);
@@ -259,7 +321,7 @@
           const a=f.origin, y=a[1]+(f.target.y+1-a[1])*u*weight+Math.sin(Math.PI*u*weight)*3.6;
           const size=.46-i*.044;
           place(trail,a[0]+(f.x-a[0])*weight,y,a[2]+(f.z-a[2])*weight,0,0,0,
-                size,size,size,i%2?0x4cfcff:white);
+                size,size,size,i%2?tints[f.kind]:white);
         }
       }
     }
@@ -274,37 +336,46 @@
     function racers(dt) {
       const player=race.player;
       for(const a of race.cars){
+        if(a.finish)continue;
+        if(a.shield>0){
+          const r=1.94+.036*Math.sin(time*5);
+          place(bubbles,a.x,a.y+1.19,a.z,0,0,0,r);
+          for(const dir of [-1,1]){
+            place(arcs,a.x,a.y+1.19,a.z,time*2.7+dir*Math.PI/2,
+              Math.PI/2-.32,0,r,r,1,dir<0?white:tints.shield);
+          }
+          place(rings,a.x,a.y+.19,a.z,a.heading,Math.PI/2+a.pitch,0,1.64,1.64,1,tints.shield);
+        }
+        if(a.reverse>0&&a!==player){
+          const yaw=Math.atan2(player.x-a.x,player.z-a.z);
+          place(pick.reverse,a.x,a.y+3.22+.1*Math.sin(time*12),a.z,yaw,0,0,.67);
+        }
         if (a.spin>0) for(let i=0;i<5;i++) {
           const angle=tau*i/5+time*8;
           place(stars,a.x+1.09*Math.cos(angle),a.y+3.25+.23*Math.sin(2*angle),a.z+1.09*Math.sin(angle),
                 Math.atan2(player.x-a.x,player.z-a.z),0,angle,.49);
         }
-        if(a.drift&&!a.air&&!a.finish) {
+        if(a.drift&&!a.air) {
           const sx=Math.sin(a.heading), sz=Math.cos(a.heading);
+          const level=a.tier;
           for(const dir of [-1,1]){
             if(random()>dt*42)continue;
             bits.push({x:a.x+sx+dir*.88*sz,y:a.y+.25,z:a.z+sz-dir*.88*sx,
               dx:4*sx+dir*random()*3,dy:random()*3.5,dz:4*sz+dir*random()*3,
-              life:.12+random()*.16,size:.15,tint:a.charge>=.46?0x47eeff:gold});
+              life:.12+random()*.16+.027*level,size:.13+.045*level,tint:driftColors[level]});
           }
-        }
-      }
-      if(player.magnet>0 && !player.finish){
-        for(let i=0;i<3;i++) {
-          const phase=(time*1.66+i/3)%1;
-          const r=1.09+phase*2.57;
-          place(rings,player.x,player.y+.2+phase*.36,player.z,player.heading,
-                Math.PI/2+(player.pitch||0),0,r,r,1,0xde85ff);
         }
       }
     }
     function sparks(dt,events) {
-      for(const {type,car,kind} of events) {
+      for(const {type,car,kind,tier} of events) {
         if(type==='strike')burst(car,21,[gold,0xff6944,white],1);
+        if(type==='block'||type==='reverse')burst(car,26,[type==='block'?tints.shield:tints.reverse,white],1.18);
+        if(type==='speed'&&kind==='drift')burst(car,6*tier,[driftColors[tier],white],.89);
+        if(type==='speed'&&kind==='turbo')burst(car,12,[0x39efff,white,0x3d9dff],.88);
         if(car!==race.player)continue;
         if(type==='finish')burst(car,104,[0xfb4861,gold,0x79fff5,0x8b6ffc,0xffa2e3],1.83);
         if(type==='bump')burst(car,8,[gold,white],.57);
-        if(type==='coin')burst(car,7,[gold,0xfffc8f],.67);
         if(type==='pickup')burst(car,16,[tints[kind]||white,white],.91);
       }
       for(let i=bits.length-1; i>=0; i--) {
@@ -324,18 +395,19 @@
     function update(dt,events=[]) {
       time+=dt;
       for(const b of batches)b.count=0;
-      drawPickups(); drawShots(); racers(dt); sparks(dt,events);
+      drawCoins(); drawPickups(); drawShots(); racers(dt); sparks(dt,events);
       for(const b of batches) {
+        b.visible=b.count>0;
+        if(!b.visible)continue;
         b.instanceMatrix.needsUpdate=true;
         if (b.instanceColor)b.instanceColor.needsUpdate=true;
-        b.visible=b.count>0;
       }
       sound.update(events);
     }
     function dispose() {
       scene.remove(root);
       for(const b of batches){b.geometry.dispose();b.dispose()}
-      lit.dispose(); bright.dispose();
+      lit.dispose(); bright.dispose(); film.dispose();
       sound.dispose();
     }
     return {update,dispose};
