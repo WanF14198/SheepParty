@@ -274,6 +274,58 @@ const HarborPlay=window.HarborPlay=(()=>{
    }
    g.obstacles.forEach((b,i)=>C.hillPose(i,t,b));
   }
+  // A single ladder with two grips across each rung. Reserve a clear foot
+  // before leaving the current; a stopped human never blocks both sides.
+  function returnToDeck(p,input){
+   const f=p.fall,w=C.rescueWater;
+   f.age++;
+   if(f.age<=39)return;
+   if(!f.grip){
+    const left=f.route.length-f.travel;
+    // Queue by distance to the foot, not by frame number or starting x.
+    let room=left;
+    for(const q of players){
+     if(q===p||!q.dead||q.cp||q.fall.grip)continue;
+     const h=q.fall,delta=left-(h.route.length-h.travel);
+     if((h.water<w.s)!==(f.water<w.s)||delta<0||(!delta&&q.i>p.i))continue;
+     if(h.stream===f.stream||left<11)room=Math.min(room,Math.max(0,delta-2.7));
+    }
+    if(left<7&&!f.side){
+     const free=side=>!players.some(q=>q!==p&&q.dead&&!q.cp&&q.fall.side===side&&(!q.i&&!q.fall.crest||q.fall.rung<5.6));
+     const preferred=f.water<w.s?-1:1;
+     f.side=free(preferred)?preferred:free(-preferred)?-preferred:0;
+     if(f.side)f.ts+=f.side*w.gripOffset;
+     if(!f.side)return;
+    }
+    // Accelerate out of the splash, bleed speed on the tight final bend.
+    f.travel+=Math.min(room,(f.age-39)*.026,.39,.066+left*.028);
+    if(f.travel>=f.route.length){f.grip=true;f.next=g.frame+39+p.i*3}
+    return;
+   }
+   if(f.crest){if(++f.crest>=47)p.dead=0;return}
+   for(const key of ['cool','swing','guard'])if(f[key])f[key]--;
+   if(f.stun){
+    const u=--f.stun/24;f.rung=f.low+(f.high-f.low)*u*u*(3-2*u);return;
+   }
+   const go=p.i?1:clamp(input.go||0,-1,1);
+   const enemy=players.filter(q=>q!==p&&q.dead&&!q.cp&&q.fall.grip&&!q.fall.crest&&!q.fall.guard)
+    .map(q=>({q,d:Math.hypot((q.fall.rung-f.rung)*.916,(q.fall.side-f.side)*w.gripOffset)}))
+    .filter(v=>v.d<3.15).sort((a,b)=>a.d-b.d)[0]?.q;
+   if(!f.cool&&(p.i?enemy&&g.frame>=f.next:input.fire)){
+    f.cool=68;f.swing=17;f.dir=enemy?Math.sign(f.side-enemy.fall.side)||f.side:f.side;
+    if(enemy){
+     const h=enemy.fall,u=h.rung/10;
+     h.high=h.rung;h.low=Math.max(0,h.rung-2.65);h.stun=24;h.guard=98;
+     h.swing=0;h.hit=f.dir;
+     pulse('bash',w.x0+(w.x1-w.x0)*u,w.y0+1.1+(w.y1-w.y0)*u,w.s-w.ladderOffset+h.side*w.gripOffset,!p.i||!enemy.i);
+     f.success=g.frame+32;
+    }
+   }
+   // Releasing up holds the current rung indefinitely. No timeout or auto-revive.
+   const speed=Math.abs(go)>.17?go:0;
+   f.rung=clamp(f.rung+speed*(p.i?.064:.075)*(f.swing>9?.38:1),0,10);
+   if(f.rung>=10)f.crest=1;
+  }
   function step(input={}){
    if(g.ready){g.ready--;return}
    const dt=1/60,t=g.t=++g.frame/60;
@@ -283,7 +335,15 @@ const HarborPlay=window.HarborPlay=(()=>{
    g.feed=g.feed.filter(e=>e.until>t);
    for(const p of players){
     if(p.done)continue;
-    if(p.dead){if(!--p.dead)Object.assign(p,{x:p.fall.tx,s:p.fall.ts,y:0,v:0,vx:0,vs:0,rescued:t+1.7,safe:1.7,shield:0,rush:0,slip:0,lock:0,dive:false});continue}
+    if(p.dead){
+     if(p.cp)p.dead--;else returnToDeck(p,input);
+     if(!p.dead){
+      Object.assign(p,{x:p.fall.tx,s:p.fall.ts,y:0,v:0,vx:0,vs:0,rescued:t+1.7,safe:1.7,shield:0,rush:0,slip:0,lock:0,dive:false});
+      if(!p.cp)Object.assign(p,{fx:1,fs:0,cd:0,shot:0,land:t,impact:.53});
+      p.fall=null;
+     }
+     continue;
+    }
     for(const key of ['lock','cd','safe','shield','rush','head','shot'])p[key]=Math.max(0,p[key]-dt);
     let {x=0,go=0,jump,fire}=p.i?bot(p):input;
     const n=Math.max(1,hypot(x,go));x/=n;go/=n;
@@ -345,15 +405,17 @@ const HarborPlay=window.HarborPlay=(()=>{
     if(p.y<-.45||off&&p.y<=0&&(!p.cp||boardAt(p.s)>=0&&floor(p)<.25)){
      const c=p.credit;
      if(c&&c.until>=t){g.feed.push({...c,victim:p.i,until:t+3.4,variant:g.frame%4});g.feed=g.feed.slice(-3)}
-     p.route=null;p.credit=null;p.dead=p.cp?138:252;p.dive=false;p.shield=p.rush=p.head=0;
+     p.route=null;p.credit=null;p.dead=p.cp?138:1;p.dive=false;p.shield=p.rush=p.head=0;
      const side=p.s>-23?1:-1;
      // Clear the rounded hull and side fins before descending to sea level.
      const shore=p.cp?0:side*(abs(p.x)>10?15:12);
      p.fall={x:p.x,s:projected(p.s,t),h:floor(p),water:p.cp?p.s:onRamp(p.s)?clamp(projected(p.s,t),-12,-9):-23+shore,
       wx:p.cp?p.x:onRamp(p.s)?Math.sign(p.x||1)*6:clamp(p.x,-19,19),tx:0,ts:p.cp};
      if(!p.cp){
-      const f=p.fall,end=C.rescue(f.wx,f.water,1);
-      f.tx=end.x;f.ts=end.s;
+      const f=p.fall,w=C.rescueWater;
+      const stream=p.i%2?1:-1;
+      Object.assign(f,{stream,route:C.drift(f.wx,f.water,stream),age:0,travel:0,side:0,rung:0,grip:false,
+       cool:0,stun:0,swing:0,guard:0,crest:0,tx:w.x2,ts:w.s-w.ladderOffset});
      }
      tell(p,p.cp?'落水！救生圈送回检查点':'落水！顺流返回旋涡');continue;
     }

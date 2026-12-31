@@ -30,33 +30,34 @@ const HarborCourse=window.HarborCourse=(()=>{
   // The wooden landing fills the scalloped ends of the first and last rows.
  }
  // +x = bow, -x = propeller/stern. s = layout.walk.startZ - worldZ.
- const rescueWater=Object.freeze({s:-23,vortexX:-35.4,lane:18.6,radius:4.2,
+ const rescueWater=Object.freeze({s:-23,vortexX:-35.4,gripOffset:1.04,lane:18.6,radius:4.2,
   x0:-31.2,x1:-24.35,x2:-17.65,ladderOffset:4.65,y0:-.45,y1:5.49});
- function rescue(x,s,t){
-  const w=rescueWater,k=s<w.s?-1:1,ladder=w.s-w.ladderOffset,pi=Math.PI;
-  const sat=a=>Math.max(0,Math.min(1,a)), mix=(a,b,u)=>a+(b-a)*u;
-  const smooth=u=>u*u*(3-2*u);
-  const lane=w.s+k*w.lane,turn=.35,exit=.53,mount=.64,crest=.88;
-  function swim(u){
-   if(u<=turn){
-    const v=u/turn;
-    return [mix(x,-22,v),mix(s,lane,smooth(sat(v*3)))];
+ // Sample once per splash, then travel by distance rather than by curve parameter.
+ // The three cubic arcs share tangents at the side current and vortex entrance.
+ function drift(x,s,stream=0){
+  const w=rescueWater,k=s<w.s?-1:1,lane=w.s+k*(w.lane+stream*1.35),foot=w.s-w.ladderOffset;
+  const path=[{x,s,d:0}];
+  function arc(b,c,e){
+   const a=path.at(-1);
+   for(let i=1;i<=32;i++){
+    const u=i/32,v=1-u,at=(start,j)=>start*v**3+3*b[j]*v*v*u+3*c[j]*v*u*u+e[j]*u**3;
+    const prev=path.at(-1),x=at(a.x,0),s=at(a.s,1);
+    path.push({x,s,d:prev.d+Math.hypot(x-prev.x,s-prev.s)});
    }
-   if(u<=exit){
-    const a=(u-turn)/(exit-turn)*pi/2;
-    return [mix(-22,w.vortexX,Math.sin(a)),mix(ladder+k*w.radius,lane,Math.cos(a))];
-   }
-   const a=k*pi/2*(1-sat((u-exit)/(mount-exit)));
-   return [w.vortexX+w.radius*Math.cos(a),ladder+w.radius*Math.sin(a)];
   }
-  const u=sat(t),climb=smooth(sat((u-mount)/(1-mount)));
-  if(u<mount){
-   const [px,ps]=swim(u),[ax,as]=swim(Math.max(0,u-.001)),[bx,bs]=swim(Math.min(mount,u+.001));
-   return {x:px,s:ps,y:w.y0+.10*Math.sin(18*pi*u)*smooth(sat(u/.05))*smooth(sat((mount-u)/.06)),
-    climb:0,yaw:Math.atan2(ax-bx,bs-as)};
+  const dx=x+22;
+  arc([x-dx*.16,lane],[-22+dx*.55,lane],[-22,lane]);
+  const bend=foot+k*w.radius;
+  arc([-29.4,lane],[w.vortexX-stream,bend+.55*(lane-bend)],[w.vortexX-stream,bend]);
+  arc([w.vortexX-stream,foot+k*1.9],[w.x0-2.3,foot],[w.x0,foot]);
+  const length=path.at(-1).d;
+  function point(d){
+   let lo=0,hi=path.length-1;
+   while(hi-lo>1){const m=(lo+hi)>>1;if(path[m].d<d)lo=m;else hi=m}
+   const a=path[lo],b=path[hi],u=Math.max(0,Math.min(1,(d-a.d)/(b.d-a.d)));
+   return {x:a.x+(b.x-a.x)*u,s:a.s+(b.s-a.s)*u};
   }
-  const up=smooth(sat((u-mount)/(crest-mount))),onto=smooth(sat((u-crest)/(1-crest)));
-  return {x:mix(w.x0,w.x1,up)+(w.x2-w.x1)*onto,s:ladder,y:mix(w.y0,w.y1,up),climb,yaw:-pi/2};
+  return {length,point};
  }
 
  const hillTypes=[
@@ -82,5 +83,5 @@ const HarborCourse=window.HarborCourse=(()=>{
   o.bank=ball?-4.25*Math.sin(phase)/type.r:0;
   return o;
  }
- return {rescue,rescueWater,axes,halfWidth,halfLength,channel,boards,boardAt,fans,swings,doors,honey,narrow,rise,cells,cellAt,obstacles:hillCount,hillPose};
+ return {drift,rescueWater,axes,halfWidth,halfLength,channel,boards,boardAt,fans,swings,doors,honey,narrow,rise,cells,cellAt,obstacles:hillCount,hillPose};
 })();

@@ -379,7 +379,7 @@ function harborWater(T,root){
  function plate(mat,x,y,z,dx,dy,dz){const m=new T.Mesh(cube,mat);m.position.set(x,y,z);m.scale.set(dx,dy,dz);ladder.add(m)}
  const top=w.y1, toe=w.y0-.15, edge=-18.45;
  for(const k of [-1,1]){
-  const side=k*.94;
+  const side=k*2.16;
   rail(steel,.14,w.x0,toe,side,w.x1,top,side);
   rail(gold,.105,w.x0,toe+.37,side,w.x1,top+.91,side);
   rail(gold,.105,w.x1,top+.91,side,edge,top+.91,side);
@@ -388,12 +388,28 @@ function harborWater(T,root){
  }
  for(let i=0;i<10;i++){
   const f=(i+.55)/10,x=w.x0+(w.x1-w.x0)*f,y=toe+(top-toe)*f;
-  plate(i%3?gold:steel,x,y,0,.34,.14,1.97);
+  plate(steel,x,y,0,.44,.16,4.38);
+  plate(gold,x-.19,y+.055,0,.09,.12,4.27);
+  for(const k of [-1,1]){
+   plate(gold,x,y+.09,k*1.04,.23,.04,1.34);
+   rail(steel,.082,x,y,k*2.16,x,y+.37+.54*f,k*2.16);
+  }
  }
  for(let i=0;i<9;i++){
   const dx=(edge-w.x1)/9;
-  plate(i%2?steel:gold,w.x1+dx*(i+.5),top-.09,0,dx+.012,.18,1.99);
+  const x=w.x1+dx*(i+.5);
+  plate(steel,x,top-.09,0,dx+.012,.18,4.4);
+  for(const k of [-1,1])plate(i%2?steel:gold,x,top+.012,k*1.88,dx,.035,.42);
  }
 
+ // Paired rescue beacons and contrasting sleeves mark the ladder from water level.
+ const lamp=new T.MeshBasicMaterial({color:0xbffffa});
+ for(const k of [-1,1]){
+  const z=k*2.16;
+  rail(steel,.16,w.x1,top,z,w.x1,top+1.55,z);
+  rail(lamp,.145,w.x1,top+1.11,z,w.x1,top+1.49,z);
+  rail(gold,.19,w.x1,top+1.49,z,w.x1,top+1.59,z);
+  for(const h of [.45,.74])rail(gold,.17,w.x1,top+h,z,w.x1,top+h+.11,z);
+ }
  return t=>{time.value=t;};
 }

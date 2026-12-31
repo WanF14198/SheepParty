@@ -11,8 +11,8 @@ function startCamera(world){
  for(const d of drivers)d.root.quaternion.identity();
  picker.select(0);
  let id=0,game=R.create(),state='menu',practice=false,snap=true,last=0,acc=0;
- const keys=new Set();let jump=false,fire=false,finger=null,dx=0,dz=0;
- function resetInput(){keys.clear();jump=fire=false;finger=null;dx=dz=0;$('nub').style.transform='none'}
+ const keys=new Set();let climbFinger=null,jump=false,fire=false,finger=null,dx=0,dz=0;
+ function resetInput(){keys.clear();climbFinger=null;jump=fire=false;finger=null;dx=dz=0;$('nub').style.transform='none'}
  function change(mode){
   state=mode;resetInput();acc=0;last=performance.now();snap=true;
   world.scene.getObjectByName('harborActors').visible=mode!=='menu';
@@ -51,13 +51,18 @@ function startCamera(world){
   if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault();keys.add(e.code);
   if(!e.repeat){if(e.code==='Space')jump=true;if(e.code==='KeyJ')fire=true}
  });addEventListener('keyup',e=>keys.delete(e.code));
- $('fire').onpointerdown=()=>fire=true;$('jump').onpointerdown=()=>jump=true;
+ $('fire').onpointerdown=()=>fire=true;const action=$('jump');
+ action.onpointerdown=e=>{
+  const p=game.players[0];
+  if(p.dead&&!p.cp){climbFinger=e.pointerId;action.setPointerCapture(e.pointerId)}else jump=true;
+ };
+ action.onpointerup=action.onpointercancel=action.onlostpointercapture=e=>{if(climbFinger===e.pointerId)climbFinger=null};
  const stick=$('stick');function move(e){if(e.pointerId!==finger)return;const b=stick.getBoundingClientRect(),x=e.clientX-b.left-b.width/2,y=e.clientY-b.top-b.height/2,k=b.width*.3,n=Math.max(k,Math.hypot(x,y));dx=x/n;dz=-y/n;$('nub').style.transform=`translate(${dx*k}px,${-dz*k}px)`}
  stick.onpointerdown=e=>{finger=e.pointerId;stick.setPointerCapture(finger);move(e)};stick.onpointermove=move;
  stick.onlostpointercapture=stick.onpointercancel=e=>{if(finger===e.pointerId){dx=dz=0;finger=null;$('nub').style.transform='none'}};
  const held=(...codes)=>+codes.some(c=>keys.has(c));
  function step(){
-  game.step({x:dx+held('KeyD','ArrowRight')-held('KeyA','ArrowLeft'),go:dz+held('KeyW','ArrowUp')-held('KeyS','ArrowDown'),jump,fire});jump=fire=false;
+  game.step({x:dx+held('KeyD','ArrowRight')-held('KeyA','ArrowLeft'),go:climbFinger!==null&&game.players[0].dead&&!game.players[0].cp?1:dz+held('KeyW','ArrowUp')-held('KeyS','ArrowDown'),jump,fire});jump=fire=false;
   if(game.players[0].done)change('done');
  }
  function meter(key,value,label){
@@ -95,7 +100,18 @@ function startCamera(world){
   $('phase').textContent=game.ready?'全员就位':deck?`肘击大作战 · ${Math.ceil(30-t)} 秒`:label;
   $('bar').style.width=(deck?t/30:R.clamp(R.progress(p)/532,0,1))*100+'%';
   $('rank').textContent=deck?'抢占阶梯口':`第 ${1+game.players.filter(q=>R.progress(q)>R.progress(p)).length} / 8`;
-  $('note').textContent=$('count').textContent?'':p.dead?(p.cp?'落水 · 返回检查点':p.dead>130?'落水 · 随水流返回':p.dead>77?'旋涡 · 靠近舷梯':'正在爬回甲板'):t<game.until?game.msg:deck&&R.slope(t)<=0?'阶梯转为下坡，可以登岸！':s<-6&&s>=-16&&R.slope(t)>0?'上坡会滑，准备再跳！':t<3?'靠近足球，按头顶键或 J 爆射':s<-16&&!deck?(p.x<-2.5?'向右靠近阶梯 →':p.x>2.5?'← 向左靠近阶梯':'向前登岸'):s>=0&&s<24?'靠左侧白线跑，倾斜时往高处跳':s>=24&&s<36?'向右跳过缺口，空中再按飞扑':s>189&&s<201?'绕开缺口，跳起再按可飞扑':s>272&&s<284?'躲开足球、弹跳篮球和滚动哑铃':'';
+  if(p.dead&&!p.cp){
+   const f=p.fall;
+   $('phase').textContent=f.crest?'翻上甲板':f.grip?'艇尾攀爬':'落水 · 顺流回船';
+   $('bar').style.width=(f.grip?f.rung*10:f.travel/f.route.length*100)+'%';
+   $('rank').textContent=f.grip?`${Math.floor(f.rung)} / 10 级`:f.route.length-f.travel<8?'旋涡靠梯':'前往艇尾';
+   $('note').textContent=f.crest?'抓稳，回到甲板！':!f.grip?'靠梯后上推摇杆或按住 W':f.stun?'被肘击！抓紧梯子':f.success>game.frame?'肘击命中！快爬':
+    f.guard?'短暂保护 · 继续向上':matchMedia('(pointer: coarse)').matches?'按住攀爬 · 松手停住 · 肘击对手':'W / ↑ 爬梯 · 松手停住 · J 肘击';
+   meter('fire',f.grip&&!f.stun&&!f.crest?1-f.cool/68:0,'肘击');
+   meter('jump',f.grip?f.rung/10:0,f.crest?'登船':'攀爬');
+   return;
+  }
+  $('note').textContent=$('count').textContent?'':p.dead?'落水 · 返回检查点':t<game.until?game.msg:deck&&R.slope(t)<=0?'阶梯转为下坡，可以登岸！':s<-6&&s>=-16&&R.slope(t)>0?'上坡会滑，准备再跳！':t<3?'靠近足球，按头顶键或 J 爆射':s<-16&&!deck?(p.x<-2.5?'向右靠近阶梯 →':p.x>2.5?'← 向左靠近阶梯':'向前登岸'):s>=0&&s<24?'靠左侧白线跑，倾斜时往高处跳':s>=24&&s<36?'向右跳过缺口，空中再按飞扑':s>189&&s<201?'绕开缺口，跳起再按可飞扑':s>272&&s<284?'躲开足球、弹跳篮球和滚动哑铃':'';
   notices(p);
   const air=p.y>0||p.v>0,busy=p.dead||p.lock;
   meter('fire',busy||p.dive?0:1-p.cd/R.cooldown,game.canShoot(p)?'爆射':'头顶');

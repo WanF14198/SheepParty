@@ -34,7 +34,10 @@ function harborScene({T,scene,layout,renderer},cam){
    fragmentShader:`varying float rim;void main(){gl_FragColor=vec4(mix(vec3(.04,.55,1.),vec3(.68,1.,1.),rim),.11+.88*rim*rim);}`
   }));root.add(shell);
   const jets=group(({box})=>{for(const k of [-1,1])for(let j=0;j<3;j++)box(j===1?0xff9822:0xffed58,k*(.4+j*.18),.34+j*.31,1.16+j*.23,.095,.085,1.95-j*.35)});
-  return {...model,shadow,buoy,splash,guard,shell,jets};
+  const limbs=[];
+  model.root.traverse(part=>{if(part.name==='arm'||part.name==='leg')limbs.push(part)});
+  const wake=[-1,1].map(()=>{const m=mesh(new T.RingGeometry(.81,1,24),0xdbffff,.72);m.rotation.x=-PI/2;return m});
+  return {...model,shadow,buoy,splash,guard,shell,jets,limbs,wake};
  });
  const arrow=mesh(new T.ConeGeometry(.32,.51,5),0xffda00);arrow.rotation.z=PI;
  const ring=mesh(new T.RingGeometry(.81,.96,32),0xffdb36);ring.rotation.x=-PI/2;
@@ -91,13 +94,19 @@ function harborScene({T,scene,layout,renderer},cam){
  function rescue(q,o,buoy,splash){
   const f=q.fall;
   if(!q.cp){
-   const age=252-q.dead,u=smooth(age/39),swim=HarborCourse.rescue(f.wx,f.water,(age-39)/213);
+   const w=HarborCourse.rescueWater,age=f.age,u=smooth(age/39),d=f.travel;
+   const left=f.route.length-d,at=f.route.point(d),a=f.route.point(d-1.3),b=f.route.point(d+1.3);
+   const yaw=f.grip?-PI/2:Math.atan2(a.x-b.x,b.s-a.s);
+   const climb=f.rung/10,onto=smooth((f.crest-1)/45),side=f.side*w.gripOffset*smooth(1-left/7);
+   const stroke=sin(PI*f.rung),swim=u*(1-smooth(1-left/3)),reach=sin(PI*f.swing/17),stun=sin(PI*f.stun/24);
+   const tilt=.39*smooth(1-left/3)*(1-smooth(climb*5-4));
    buoy.visible=false;
-   o.position.set(mix(f.x,swim.x,u),mix(f.h,swim.y,u)+1.5*sin(PI*u),-mix(f.s,swim.s,u));
-   const step=sin(age*.54)*sin(PI*swim.climb);
-   o.rotation.set(swim.climb?-.31*sin(PI*swim.climb):-.53*u,swim.yaw,.15*step,'YXZ');
-   o.position.y+=.105*Math.abs(step);
-   const wave=smooth((age-29)/26);splash.position.set(f.wx,.29,-f.water);
+   const y=mix(w.y0,w.y1,climb)+.09*swim*sin(age*.24)+.096*stroke*stroke+.12*sin(onto*PI);
+   o.position.set(mix(f.x,at.x,u)+(w.x1-w.x0)*climb+(w.x2-w.x1)*onto,
+    mix(f.h,y,u)+1.48*sin(PI*u),-mix(f.s,at.s,u)-side+(f.dir||0)*reach*.34+(f.hit||0)*stun*.19);
+   o.rotation.set(-.78*swim-tilt+.56*stun,yaw+.43*(f.dir||0)*reach,
+    .12*stroke+.13*swim*sin(age*.28)-.38*(f.dir||0)*reach,'YXZ');
+   const wave=smooth((age-31)/28);splash.position.set(f.wx,.24,-f.water);
    splash.scale.setScalar(wave*3.3);splash.material.opacity=1-wave;return;
   }
   const u=1-q.dead/138,drop=smooth((u-.15)/.21),out=smooth(u/.21);
@@ -110,7 +119,27 @@ function harborScene({T,scene,layout,renderer},cam){
   const wave=smooth((u-.31)/.22);splash.position.set(f.wx,.29,-f.water);
   splash.scale.setScalar(wave*3.3);splash.material.opacity=1-wave;
  }
+ // Only pose the local harbor instances after their normal animation update.
+ function paddle(q,actor){
+  const f=q.dead&&!q.cp?q.fall:null,o=actor.root;
+  actor.wake.forEach((m,i)=>{
+   m.visible=!!f&&!f.grip&&f.age>36;if(!m.visible)return;
+   const u=(f.age/31+i*.5)%1;
+   m.position.set(o.position.x+sin(o.rotation.y)*u*1.6,.13,o.position.z+cos(o.rotation.y)*u*1.6);
+   m.scale.setScalar(.45+u*1.1);m.material.opacity=.8*(1-u);
+  });
+  if(!f||f.crest)return;
+  const grip=smooth(1-(f.route.length-f.travel)/3),stroke=f.grip?sin(PI*f.rung):sin(f.age*.28);
+  for(const limb of actor.limbs){
+   const k=Math.sign(limb.position.x),elbow=k===f.dir?sin(PI*f.swing/17):0;
+   if(limb.name==='arm'){
+    limb.rotation.x=mix(.68+k*stroke,1.68+.61*k*stroke,grip)-1.5*elbow;
+    limb.rotation.z=k*(.23+1.26*elbow+.68*(1-grip));
+   }else limb.rotation.x=.27*grip-.65*k*stroke;
+  }
+ }
  const upAxis=new T.Vector3(0,1,0),normal=new T.Vector3(),tilt=new T.Quaternion();
+ const previous=new T.Vector3(),destDelta=new T.Vector3();
  const aim=new T.Vector3(),dest=new T.Vector3();let angle=0;
  function render(g,id,snap,dt){
   const p=g.players[0],t=g.t,clock=t+(180-g.ready)/60;
@@ -165,19 +194,35 @@ function harborScene({T,scene,layout,renderer},cam){
    shell.scale.setScalar(1.04+.035*sin(t*8));
    jets.visible=!!q.rush&&!q.dead;jets.position.copy(o.position);jets.rotation.copy(o.rotation);jets.scale.z=1+.18*sin(32*t);
    guard.visible=!!q.shield;guard.position.copy(o.position);guard.position.y+=2.92;guard.position.x+=q.i?0:.82;
-   update(clock,q.dead&&!q.cp&&q.dead<78?'run':!q.dead&&(q.done?runout<24-2.2*g.arrivals.indexOf(q.i):Math.hypot(q.vx,q.vs)>1)?'run':'idle');
-   if(!q.i){arrow.position.set(q.x,o.position.y+3.12+.1*sin(t*5),z);ring.quaternion.copy(shadow.quaternion);ring.position.copy(shadow.position);ring.position.y+=.015}
+   update(clock,q.dead&&!q.cp&&q.fall.crest?'run':!q.dead&&(q.done?runout<24-2.2*g.arrivals.indexOf(q.i):Math.hypot(q.vx,q.vs)>1)?'run':'idle');
+   paddle(q,sheep[(id+q.i)%8]);
+   if(!q.i&&q.dead&&!q.cp){
+    arrow.visible=true;arrow.position.copy(o.position);arrow.position.y+=2.75;
+   }else if(!q.i){arrow.position.set(q.x,o.position.y+3.12+.1*sin(t*5),z);ring.quaternion.copy(shadow.quaternion);ring.position.copy(shadow.position);ring.position.y+=.015}
   }
   const anchor=sheep[id].root.position,x=X+anchor.x,z=Z+anchor.z,h=p.dead?anchor.y:g.floor(p);
   const deck=1-smooth((p.s+16)/11),blend=snap?1:1-Math.exp(-dt*9);
   angle+=((p.turn?PI/2:0)-angle)*blend;
-  // Look down over the hull or bridge lip while the swimmer is below it.
-  const water=p.dead?p.cp?smooth((138-p.dead)/34)*smooth((p.dead-52)/24):smooth((252-p.dead)/35)*smooth((p.dead-12)/60):0;
+  // Retain the overhead rescue for the pier only. At sea follow the tangent,
+  // then face the bow for the whole climb and ease out over the landing.
+  const f=p.dead&&!p.cp?p.fall:null;
+  const water=p.dead&&p.cp?smooth((138-p.dead)/34)*smooth((p.dead-52)/24):0;
   const wide=Math.max(smooth((p.s-1)/9)*smooth((81-p.s)/9),smooth((p.s-185)/10)*smooth((279-p.s)/11));
   const follow=mix(mix(8.7+wide*2,12,deck),1.5,water),up=mix(mix(5.7+wide*5.7,14,deck),14,water),jump=p.dead?0:Math.max(0,p.y);
   dest.set(x-follow*sin(angle),h+up+jump*.52,z+follow*cos(angle));
-  cam.position.lerp(dest,blend);
-  dest.set(x+sin(angle)*3,h+1.55+jump*.42,z-cos(angle)*(3-2*deck));aim.lerp(dest,blend);
+  const yaw=sheep[id].root.rotation.y,wet=f?smooth((f.age-4)/34)*(1-smooth((f.crest-8)/38)):0;
+  const grip=f?smooth(1-(f.route.length-f.travel)/9):0;
+  const heading=f&&f.grip?-PI/2:yaw;
+  const back=6.9+grip*.75;
+  dest.x=mix(dest.x,x+back*sin(heading),wet);
+  dest.y=mix(dest.y,h+3.55+grip*.86,wet);
+  dest.z=mix(dest.z,z+back*cos(heading),wet);
+  // Follow translation immediately on the water; damp only the orbit.
+  if(wet&&!snap)cam.position.addScaledVector(destDelta.subVectors(anchor,previous),wet);
+  previous.copy(anchor);cam.position.lerp(dest,blend);
+  dest.set(mix(x+sin(angle)*3,x-sin(heading)*1.35,wet),mix(h+1.55+jump*.42,h+1.23+.65*grip,wet),
+   mix(z-cos(angle)*(3-2*deck),z-cos(heading)*1.35,wet));
+  aim.lerp(dest,wet+(1-wet)*blend);
   cam.lookAt(aim);cam.translateX(shake*cos(t*125));cam.translateY(shake*sin(t*101));renderer.render(scene,cam);
  }
  return render;
