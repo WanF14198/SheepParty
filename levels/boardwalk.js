@@ -22,7 +22,7 @@ function buildBoardwalk({T,scene,models, layout}) {
   }
   const C=HarborCourse,{startZ,finish}=layout.walk;
   const Z=s=>startZ-s,H=s=>3+C.rise(s);
-  const gap=s=>C.boardAt(s)>=0||C.honey(s);
+  const gap=s=>C.channel(s)||C.boardAt(s)>=0||C.honey(s);
   const half=s=>C.narrow(s)?3.8:10;
   const accent=s=>s<76?teal:s<131?pink:s<193?0x7446ba:s<272?gold:s<348?0xf07328:blue;
   const pin=(c,x,y,z,r,h)=>put('pin',c,x,y,z,r,h,r);
@@ -61,7 +61,7 @@ function buildBoardwalk({T,scene,models, layout}) {
   }
   if (!window.HarborPlay) {
     const root=new T.Group();root.position.set(X,0,startZ);scene.add(root);
-    harborProps(T,root,harborBall(T,.56));
+    scene.userData.harborPreview=harborProps(T,root,harborBall(T,.56));
     C.fans.forEach((s,i)=>{
       const x=X+(i%2?2:-2),z=Z(s),a=[.28,-.57,.65,-.19][i];
       const at=r=>[x+r*Math.cos(a),3.69,z+r*Math.sin(a)];
@@ -104,7 +104,7 @@ function buildBoardwalk({T,scene,models, layout}) {
     }
     cyl(gold,X,10.1,z,.62,1.46,0,pi/2);if (!window.HarborPlay) cyl(0x466784,x,y,z,1.46,2.3,0,pi/2);
   });
-  for(const s of C.boards)for(const k of sides)cyl(navy,X,1.1,Z(s+k*12),.86,2.24);
+  for(const [i,s] of C.boards.entries())for(const k of sides)cyl(navy,X+C.axes[i],1.1,Z(s+k*9),.86,2.24);
   // The descent starts beyond the original finish. Keep the road datum fixed.
   const left=X+10,right=joint.x-12,run=right-left,drop=H(finish)-joint.y;
   const pitch=-Math.atan2(drop,run),length=Math.hypot(run,drop),gz=joint.z;
@@ -229,15 +229,15 @@ function harborProps(T,root,ball){
  function group(draw,parent=root){const o=new T.Group(),m=createGeometry(T,o);draw(m);m.flush();parent.add(o);return o}
  const boards=C.boards.map((s,i)=>{
   const o=group(({box,put,bar})=>{
-   put('soft',navy,0,-.5,0,20,.86,30);
+   put('soft',navy,0,-.5,0,C.halfWidth*2,.86,C.halfLength*2);
    for(const side of [-1,1]){
     const color=i?side<0?0xffbc26:0xff9028:side<0?0xff5593:0xe63080;
-    box(color,side*5,-.14,0,9.98,.28,29.95);
-    for(let j=-7;j<=7;j++)box(j%2?white:navy,side*9.64,.016,j*2,.68,.04,1.99);
-    for(let z=-10;z<=10;z+=10)for(const k of [-1,1])box(white,side*5,.025,z+k*.56,2,.04,.36,k*side*.63);
+    box(color,side*9,-.14,0,17.98,.28,21.95);
+    for(let j=-5;j<=5;j++)box(j%2?white:navy,side*17.64,.016,j*2,.68,.04,1.99);
+    for(let z=-7;z<=7;z+=7)for(const k of [-1,1])box(white,side*9,.025,z+k*.56,2,.04,.36,k*side*.63);
    }
-   box(white,0,.024,0,.36,.055,30);bar(navy,[0,-.8,-15],[0,-.8,15],.51);
-  });o.position.set(0,3,-s);o.rotation.z=i?-.14:.16;return o;
+   box(white,0,.024,0,.36,.055,22);bar(navy,[0,-.8,-11],[0,-.8,11],.51);
+  });o.position.set(C.axes[i],3,-s);o.rotation.z=i?-.12:.12;return o;
  });
  const count=C.cells.length,temp=new T.Object3D(),color=new T.Color(),red=new T.Color(0xff1816);
  function layer(a,b,h){
@@ -259,32 +259,141 @@ function harborProps(T,root,ball){
   for(const m of [base,cap])m.instanceMatrix.needsUpdate=m.instanceColor.needsUpdate=true;
  }
  tiles(C.cells,0);
- const props=Array.from({length:C.obstacles},(_,i)=>{
-  if(!(i%2)){const o=ball.clone();o.scale.setScalar(1.64/ball.geometry.parameters.radius);root.add(o);return o}
-  const frame=group(({bar})=>{
-   bar(white,[-3.25,3.6,0],[3.25,3.6,0],.17);
-   for(const k of [-1,1]){
-    const x=k*3.15;bar(white,[x,0,0],[x,3.6,0],.16);
-    for(let j=0;j<4;j++)bar(0xf03536,[x,j+.05,0],[x,j+.45,0],.17);
-    bar(navy,[x,.1,0],[x,.5,-2],.11);bar(white,[x,.5,-2],[x,3.6,0],.09);
-   }
+ const current=harborWater(T,root);
+ const {PI,sin,cos,sqrt,atan}=Math;
+ const plastic=new T.MeshPhongMaterial({color:0xf07122,shininess:23});
+ const seam=new T.MeshPhongMaterial({color:0x3d211c,shininess:7});
+ const darkMetal=new T.MeshPhongMaterial({color:0x253958,shininess:25});
+ const blueMetal=new T.MeshPhongMaterial({color:0x378cd3,shininess:55});
+ const steel=new T.MeshPhongMaterial({color:0xdde9f0,shininess:74});
+ function basketball(o,r){
+  o.add(new T.Mesh(new T.SphereGeometry(r,40,28),plastic));
+  function stripe(point){
+   const points=Array.from({length:64},(_,k)=>point(k*PI/32));
+   const curve=new T.CatmullRomCurve3(points,true);
+   o.add(new T.Mesh(new T.TubeGeometry(curve,64,.032,5,true),seam));
+  }
+  stripe(a=>new T.Vector3(r*cos(a),0,r*sin(a)));
+  stripe(a=>new T.Vector3(r*sin(a),r*cos(a),0));
+  for(const k of [-1,1])stripe(a=>{
+   const q=.66*sin(a);
+   return new T.Vector3(k*r*q*sin(a),r*cos(a),r*sin(a)*sqrt(1-q*q));
   });
-  frame.net=group(({bar})=>{
-   for(let j=0;j<=12;j++){
-    const x=(j-6)*.525;bar(white,[x,3.55,0],[x,.51,-2],.036);
-   }
-   for(let j=1;j<=7;j++){const y=3.55-j*3.04/7,z=-2*j/7;bar(white,[-3.15,y,z],[3.15,y,z],.036)}
-  },frame);return frame;
- });
- function place(o,b,t){
-  o.visible=b.s!=null;if(!o.visible)return;
-  o.position.set(b.x,3+C.rise(b.s)+(o.net?.04:1.66),-b.s);
-  if(o.net)o.net.visible=!b.torn;else o.rotation.x=t*8/1.64;
  }
- props.forEach((o,i)=>place(o,{x:[-5,3,6,-4,1,5][i],s:282+i*11},0));
+ function dumbbell(o,{r,plateX,plateHalf,gripHalf,gripR}){
+  function axle(x,r,w,m){
+   const mesh=new T.Mesh(new T.CylinderGeometry(r,r,w,32),m);
+   mesh.rotation.z=PI/2;mesh.position.x=x;o.add(mesh);
+  }
+  axle(0,gripR,2*gripHalf,steel);
+  for(let j=-3;j<=3;j++)axle(j*.15,gripR,.062,darkMetal);
+  for(const k of [-1,1]){
+   axle(k*plateX,r,2*plateHalf,darkMetal);
+   axle(k*(plateX+plateHalf-.105),r*.82,.22,blueMetal);
+   axle(k*(plateX+plateHalf-.045),r*.39,.1,steel);
+   for(let j=0;j<6;j++){
+    const a=j*PI/3,mark=new T.Mesh(new T.BoxGeometry(.04,.30,.1),steel);
+    mark.position.set(k*(plateX+plateHalf+.004),.69*cos(a),.69*sin(a));mark.rotation.x=a;o.add(mark);
+   }
+  }
+ }
+ const shadowGeo=new T.CircleGeometry(1,24);
+ function place({o,shadow},b){
+  o.visible=shadow.visible=b.scale>.025;if(!o.visible)return;
+  o.position.set(b.x,b.y,-b.s);o.scale.setScalar(b.scale);
+  o.rotation.set(b.roll,0,b.bank,'ZXY');
+  shadow.position.set(b.x,3+C.rise(b.s)+.038,-b.s);
+  shadow.rotation.x=-PI/2+(b.s>280&&b.s<340?atan(.24):0);
+  const w=b.scale*(b.type.kind==='dumbbell'?2:b.type.r);
+  shadow.scale.set(w,.79*w,1);shadow.material.opacity=.23/(1+.48*b.lift);
+ }
+ const props=Array.from({length:C.obstacles},(_,i)=>{
+  const b=C.hillPose(i,.8),{type}=b,o=new T.Group();root.add(o);
+  if(type.kind==='football'){
+   const copy=ball.clone();copy.scale.setScalar(type.r/ball.geometry.parameters.radius);o.add(copy);
+  }else if(type.kind==='basketball')basketball(o,type.r);
+  else dumbbell(o,type);
+  const shadow=new T.Mesh(shadowGeo,new T.MeshBasicMaterial({color:0x241d32,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1}));
+  root.add(shadow);const prop={o,shadow};place(prop,b);return prop;
+ });
  return g=>{
+  if(typeof g==='number'){
+   current(g);props.forEach((prop,i)=>place(prop,C.hillPose(i,g)));return;
+  }
+  current(g.t);
   boards.forEach((o,i)=>o.rotation.z=g.boards[i].angle);
   if(g.players.some(p=>p.s>150&&p.s<290))tiles(g.cells,g.frame);
-  props.forEach((o,i)=>place(o,g.obstacles[i],g.t));
+  props.forEach((prop,i)=>place(prop,g.obstacles[i]));
  };
+}
+
+// Same root as harborProps: (deckX, 0, walk.startZ), local Z=-s.
+function harborWater(T,root){
+ const w=HarborCourse.rescueWater, z=-w.s, lane=w.lane;
+ const time={value:0};
+ const water=new T.Mesh(new T.PlaneGeometry(74,52),new T.ShaderMaterial({
+  transparent:true,depthWrite:false,
+  uniforms:{tick:time,vx:{value:w.vortexX},vs:{value:w.ladderOffset},lane:{value:lane},vr:{value:w.radius}},
+  vertexShader:`varying vec2 p;void main(){p=vec2(position.x-5.,-position.y);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader:`varying vec2 p;uniform float tick,vx,vs,lane,vr;
+   void main(){
+    float side=sign(p.y), dz=abs(p.y)-lane;
+    vec2 q=vec2(p.x-vx,p.y-vs);
+    float r=length(q), a=atan(q.y,q.x+1e-6);
+    float edge=1.-smoothstep(22.,30.,p.x), join=smoothstep(-24.,-21.,p.x);
+    float band=(1.-smoothstep(1.55,3.15,abs(dz)))*edge*join;
+    // Curve the two streams around the bow.
+    vec2 bow=vec2((p.x-20.)*1.68,abs(p.y));
+    float arc=1.-smoothstep(1.55,3.15,abs(length(bow)-lane));
+    float blend=smoothstep(20.,24.,p.x);
+    band=mix(band,arc,blend);dz=mix(dz,length(bow)-lane,blend);
+    float path=mix(p.x,20.+lane*(1.570796-atan(bow.y,max(.001,bow.x))),blend);
+    // Both return lanes converge on the same stern ladder.
+    vec2 stern=vec2((-22.-p.x)/(-22.-vx),(abs(p.y)-vr-side*vs)/(lane-vr-side*vs));
+    float tail=smoothstep(-.1,.15,stern.x)*smoothstep(-.15,.02,stern.y);
+    float offset=(length(stern)-1.)*11.;
+    band=max(band,tail*(1.-smoothstep(1.55,3.15,abs(offset))));
+    dz=mix(dz,offset,tail);
+    path=mix(path,-22.-14.*atan(max(0.,stern.x),max(.001,stern.y)),tail);
+    float phase=mod(path+tick*5.-side*2.,7.4)-3.7;
+    float arrow=(1.-smoothstep(.12,.31,abs(phase+.83-.87*abs(dz))))*(1.-smoothstep(.88,1.16,abs(dz)));
+    float streak=pow(.5+.5*sin(phase*2.+dz*3.),5.)*smoothstep(.55,1.45,abs(dz));
+    float wash=1.-smoothstep(vr-.6,vr+1.85,r);
+    float spiral=pow(.5+.5*cos(2.*(a-tick*1.6)+r*1.95),12.);
+    float foam=wash*spiral*smoothstep(.37,.95,r)*(.69+.31*cos(r*2.8+tick*3.));
+    float fringe=(1.-smoothstep(.06,.27,abs(r-vr)))*(.38+.32*cos(6.*a-tick*2.5));
+    float white=clamp(band*(.87*arrow+.20*streak)+foam*.92+fringe*.55,0.,1.);
+    gl_FragColor=vec4(mix(vec3(.015,.64,.79),vec3(.91,1.,1.),white),clamp(.37*band+.43*wash+.65*white,0.,.95));
+   }`
+ }));
+ // Sea is y=0; the existing shadow plane is y=.018. Keep depth tests against hull/props.
+ water.rotation.x=-Math.PI/2;water.position.set(-5,.045,z);water.renderOrder=2;root.add(water);
+ const ladder=new T.Group();ladder.name='stern-rescue-ladder';ladder.position.z=z+w.ladderOffset;root.add(ladder);
+ const steel=new T.MeshLambertMaterial({color:0x233f58}),gold=new T.MeshLambertMaterial({color:0xffc351});
+ const tube=new T.CylinderGeometry(1,1,1,10),cube=new T.BoxGeometry(1,1,1);
+ const up=new T.Vector3(0,1,0),d=new T.Vector3();
+ function rail(mat,r,x,y,z,x2,y2,z2){
+  const m=new T.Mesh(tube,mat);d.set(x2-x,y2-y,z2-z);m.scale.set(r,d.length(),r);
+  m.position.set((x+x2)/2,(y+y2)/2,(z+z2)/2);m.quaternion.setFromUnitVectors(up,d.normalize());ladder.add(m);
+ }
+ function plate(mat,x,y,z,dx,dy,dz){const m=new T.Mesh(cube,mat);m.position.set(x,y,z);m.scale.set(dx,dy,dz);ladder.add(m)}
+ const top=w.y1, toe=w.y0-.15, edge=-18.45;
+ for(const k of [-1,1]){
+  const side=k*.94;
+  rail(steel,.14,w.x0,toe,side,w.x1,top,side);
+  rail(gold,.105,w.x0,toe+.37,side,w.x1,top+.91,side);
+  rail(gold,.105,w.x1,top+.91,side,edge,top+.91,side);
+  for(const x of [w.x1,-21.55,edge])rail(steel,.11,x,top-.14,side,x,top+.9,side);
+  rail(steel,.15,w.x1,top-.24,side,-19.1,3.48,side);
+ }
+ for(let i=0;i<10;i++){
+  const f=(i+.55)/10,x=w.x0+(w.x1-w.x0)*f,y=toe+(top-toe)*f;
+  plate(i%3?gold:steel,x,y,0,.34,.14,1.97);
+ }
+ for(let i=0;i<9;i++){
+  const dx=(edge-w.x1)/9;
+  plate(i%2?steel:gold,w.x1+dx*(i+.5),top-.09,0,dx+.012,.18,1.99);
+ }
+
+ return t=>{time.value=t;};
 }

@@ -1,8 +1,9 @@
 'use strict';
 // Distances along the continuous pier. Both the overview and simulation use these cells.
 const HarborCourse=window.HarborCourse=(()=>{
- const boards=[25,59],fans=[88,105,122],swings=[147,164,181],doors=[361,382,403];
- const boardAt=s=>boards.findIndex(c=>Math.abs(c-s)<15);
+ const boards=[24,48],axes=[-6.5,6.5],halfWidth=18,halfLength=11,fans=[88,105,122],swings=[147,164,181],doors=[361,382,403];
+ const boardAt=s=>boards.findIndex(c=>Math.abs(c-s)<halfLength);
+ const channel=s=>s>=35&&s<=37;
  const honey=s=>s>=196&&s<268, narrow=s=>s>135&&s<190;
  const rise=s=>.24*Math.max(0,Math.min(60,s-280));
  const rows=[],cells=[],pitch=Math.sqrt(12);
@@ -11,8 +12,10 @@ const HarborCourse=window.HarborCourse=(()=>{
   for(let k=-5;k<=4;k++){
    const x=(k+(j%2)*.5)*pitch;
    if(Math.abs(x)>16)continue;
-   // Leave continuous routes on both sides of centre, with staggered missing edge cells.
-   const hole=Math.abs(x)>13&&j>0&&j<23&&(j*11+k*7+31)%13<2;
+   // Staggered cuts: every column loses footing, but neighbouring rows allow detours.
+   const band=(j-3)/4;
+   const hole=Number.isInteger(band)&&((k+10+band*2)%5<3)||
+    j>1&&j<22&&j%4===1&&(k+17+j*3)%7===0;
    const c={x,s:197.5+j*3,hole,id:cells.length};row.push(c);cells.push(c);
   }
  }
@@ -26,5 +29,58 @@ const HarborCourse=window.HarborCourse=(()=>{
   }
   // The wooden landing fills the scalloped ends of the first and last rows.
  }
- return {boards,boardAt,fans,swings,doors,honey,narrow,rise,cells,cellAt,obstacles:6};
+ // +x = bow, -x = propeller/stern. s = layout.walk.startZ - worldZ.
+ const rescueWater=Object.freeze({s:-23,vortexX:-35.4,lane:18.6,radius:4.2,
+  x0:-31.2,x1:-24.35,x2:-17.65,ladderOffset:4.65,y0:-.45,y1:5.49});
+ function rescue(x,s,t){
+  const w=rescueWater,k=s<w.s?-1:1,ladder=w.s-w.ladderOffset,pi=Math.PI;
+  const sat=a=>Math.max(0,Math.min(1,a)), mix=(a,b,u)=>a+(b-a)*u;
+  const smooth=u=>u*u*(3-2*u);
+  const lane=w.s+k*w.lane,turn=.35,exit=.53,mount=.64,crest=.88;
+  function swim(u){
+   if(u<=turn){
+    const v=u/turn;
+    return [mix(x,-22,v),mix(s,lane,smooth(sat(v*3)))];
+   }
+   if(u<=exit){
+    const a=(u-turn)/(exit-turn)*pi/2;
+    return [mix(-22,w.vortexX,Math.sin(a)),mix(ladder+k*w.radius,lane,Math.cos(a))];
+   }
+   const a=k*pi/2*(1-sat((u-exit)/(mount-exit)));
+   return [w.vortexX+w.radius*Math.cos(a),ladder+w.radius*Math.sin(a)];
+  }
+  const u=sat(t),climb=smooth(sat((u-mount)/(1-mount)));
+  if(u<mount){
+   const [px,ps]=swim(u),[ax,as]=swim(Math.max(0,u-.001)),[bx,bs]=swim(Math.min(mount,u+.001));
+   return {x:px,s:ps,y:w.y0+.10*Math.sin(18*pi*u)*smooth(sat(u/.05))*smooth(sat((mount-u)/.06)),
+    climb:0,yaw:Math.atan2(ax-bx,bs-as)};
+  }
+  const up=smooth(sat((u-mount)/(crest-mount))),onto=smooth(sat((u-crest)/(1-crest)));
+  return {x:mix(w.x0,w.x1,up)+(w.x2-w.x1)*onto,s:ladder,y:mix(w.y0,w.y1,up),climb,yaw:-pi/2};
+ }
+
+ const hillTypes=[
+  {kind:'football',r:1.62},
+  {kind:'basketball',r:1.34},
+  {kind:'dumbbell',r:1.15,plateX:1.48,plateHalf:.47,gripHalf:1.05,gripR:.23}
+ ];
+ const hillCount=6,hillSpan=68,hillSpeed=8.6,hillNormal=Math.hypot(1,.24);
+ const fadeHill=u=>{u=Math.min(1,Math.max(0,u));return u*u*(3-2*u)};
+ function hillPose(i,t,o={}){
+  const d=t*hillSpeed+i*hillSpan/hillCount,cycle=Math.floor(d/hillSpan),u=d-cycle*hillSpan;
+  const type=hillTypes[i%hillTypes.length],seed=i*2.4+cycle*2.16;
+  const phase=u*2.25/hillSpeed+i*.91;
+  const hop=(u/hillSpeed/1.14+i*.29)%1;
+  const ball=type.kind==='basketball',weight=type.kind==='dumbbell';
+  const scale=fadeHill(u/3)*fadeHill((hillSpan-u)/3);
+  const s=344-u,x=(ball?2.6:weight?6.5:6)*Math.sin(seed)+(ball?4.25*Math.sin(phase):0);
+  const lift=ball?3.05*4*hop*(1-hop)*scale:0;
+  o.type=type;o.x=x;o.s=s;o.scale=scale;o.lift=lift;
+  o.y=3+rise(s)+type.r*scale*(s>280&&s<340?hillNormal:1)+lift;
+  o.vx=ball?4.25*2.25*Math.cos(phase):0;
+  o.roll=(u+Math.max(0,Math.min(60,u-4))*(hillNormal-1))/type.r;
+  o.bank=ball?-4.25*Math.sin(phase)/type.r:0;
+  return o;
+ }
+ return {rescue,rescueWater,axes,halfWidth,halfLength,channel,boards,boardAt,fans,swings,doors,honey,narrow,rise,cells,cellAt,obstacles:hillCount,hillPose};
 })();

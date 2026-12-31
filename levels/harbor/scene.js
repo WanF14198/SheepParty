@@ -89,7 +89,18 @@ function harborScene({T,scene,layout,renderer},cam){
  const smooth=v=>{const u=R.clamp(v,0,1);return u*u*(3-2*u)};
  const mix=(a,b,t)=>a+(b-a)*t;
  function rescue(q,o,buoy,splash){
-  const f=q.fall,u=1-q.dead/138,drop=smooth((u-.15)/.21),out=smooth(u/.21);
+  const f=q.fall;
+  if(!q.cp){
+   const age=252-q.dead,u=smooth(age/39),swim=HarborCourse.rescue(f.wx,f.water,(age-39)/213);
+   buoy.visible=false;
+   o.position.set(mix(f.x,swim.x,u),mix(f.h,swim.y,u)+1.5*sin(PI*u),-mix(f.s,swim.s,u));
+   const step=sin(age*.54)*sin(PI*swim.climb);
+   o.rotation.set(swim.climb?-.31*sin(PI*swim.climb):-.53*u,swim.yaw,.15*step,'YXZ');
+   o.position.y+=.105*Math.abs(step);
+   const wave=smooth((age-29)/26);splash.position.set(f.wx,.29,-f.water);
+   splash.scale.setScalar(wave*3.3);splash.material.opacity=1-wave;return;
+  }
+  const u=1-q.dead/138,drop=smooth((u-.15)/.21),out=smooth(u/.21);
   const lift=smooth((u-.41)/.19),back=smooth((u-.55)/.34),land=smooth((u-.85)/.15);
   const h=R.height(f.ts,f.tx),peak=Math.max(h,f.h)+4;
   const y=mix(mix(mix(f.h+sin(out*PI)*1.25,-.45,drop),peak,lift),h,land);
@@ -131,7 +142,14 @@ function harborScene({T,scene,layout,renderer},cam){
    o.position.set(q.x+runout+q.fx*.34*thrust,y,z-q.fs*.34*thrust);
    o.rotation.set(0,0,0);
    o.rotation.order='YXZ';o.rotation.y=q.done?-PI/2:Math.atan2(-q.fx,q.fs);
-   o.rotation.x=q.dive?-1.15:q.lock?.68:-.99*thrust-.61*sin(PI*q.shot/.32);o.rotation.z=0;
+   // Stretch on launch, tuck at the apex, then compress and rebound on contact.
+   const age=t-(q.land??-1),lift=t-(q.launch??-1),dive=t-(q.lunge??-1);
+   const bounce=age<.32?(q.impact||0)*Math.exp(-10*age)*Math.cos(24*age):0;
+   const reach=q.dive?smooth(dive/.12)*(.68+.32*smooth(q.y/.75)):0;
+   const stretch=q.dead||q.lock?0:q.y>0?.17*Math.exp(-6*lift)-.08*Math.exp(-q.v*q.v/8)+.14*reach:-.23*bounce;
+   o.scale.set(1-stretch*.48,1+stretch,1-stretch*.48);
+   o.rotation.x=q.dive?-1.31*reach:q.lock?.68:-.99*thrust-.61*sin(PI*q.shot/.32)+(q.y>0?.022*q.v:0);
+   o.position.y+=reach*.57;
    // Align hoof plane, contact shadow and player marker to the actual incline.
    normal.set(-dx,1,dy).normalize();tilt.setFromUnitVectors(upAxis,normal);
    if(!q.dead){
@@ -147,14 +165,14 @@ function harborScene({T,scene,layout,renderer},cam){
    shell.scale.setScalar(1.04+.035*sin(t*8));
    jets.visible=!!q.rush&&!q.dead;jets.position.copy(o.position);jets.rotation.copy(o.rotation);jets.scale.z=1+.18*sin(32*t);
    guard.visible=!!q.shield;guard.position.copy(o.position);guard.position.y+=2.92;guard.position.x+=q.i?0:.82;
-   update(clock,!q.dead&&(q.done?runout<24-2.2*g.arrivals.indexOf(q.i):Math.hypot(q.vx,q.vs)>1)?'run':'idle');
+   update(clock,q.dead&&!q.cp&&q.dead<78?'run':!q.dead&&(q.done?runout<24-2.2*g.arrivals.indexOf(q.i):Math.hypot(q.vx,q.vs)>1)?'run':'idle');
    if(!q.i){arrow.position.set(q.x,o.position.y+3.12+.1*sin(t*5),z);ring.quaternion.copy(shadow.quaternion);ring.position.copy(shadow.position);ring.position.y+=.015}
   }
   const anchor=sheep[id].root.position,x=X+anchor.x,z=Z+anchor.z,h=p.dead?anchor.y:g.floor(p);
   const deck=1-smooth((p.s+16)/11),blend=snap?1:1-Math.exp(-dt*9);
   angle+=((p.turn?PI/2:0)-angle)*blend;
   // Look down over the hull or bridge lip while the swimmer is below it.
-  const water=p.dead?smooth((138-p.dead)/34)*smooth((p.dead-52)/24):0;
+  const water=p.dead?p.cp?smooth((138-p.dead)/34)*smooth((p.dead-52)/24):smooth((252-p.dead)/35)*smooth((p.dead-12)/60):0;
   const wide=Math.max(smooth((p.s-1)/9)*smooth((81-p.s)/9),smooth((p.s-185)/10)*smooth((279-p.s)/11));
   const follow=mix(mix(8.7+wide*2,12,deck),1.5,water),up=mix(mix(5.7+wide*5.7,14,deck),14,water),jump=p.dead?0:Math.max(0,p.y);
   dest.set(x-follow*sin(angle),h+up+jump*.52,z+follow*cos(angle));

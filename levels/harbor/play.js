@@ -86,7 +86,7 @@ function startCamera(world){
    if(!el.hidden){el.textContent=label+' '+p[key].toFixed(1)+'s';el.style.setProperty('--left',100*p[key]/total+'%')}
   }
   for(const e of game.effects)if(!e.played){sound(e);e.played=true}
-  $('fire').classList.toggle('loaded',!!p.net||game.canShoot(p)&&!p.cd&&!p.lock);
+  $('fire').classList.toggle('loaded',game.canShoot(p)&&!p.cd&&!p.lock);
  }
  function hud(){const p=game.players[0],t=game.t,s=p.s,deck=t<30&&s<-16;
   const label=p.turn?'出口引桥':s<0?'登岸阶梯':s<76?'双跷跷板':s<131?'旋转横杆':s<193?'大摆锤':s<272?'蜂窝碎地':s<348?'障碍登山':'真假门';
@@ -95,12 +95,12 @@ function startCamera(world){
   $('phase').textContent=game.ready?'全员就位':deck?`肘击大作战 · ${Math.ceil(30-t)} 秒`:label;
   $('bar').style.width=(deck?t/30:R.clamp(R.progress(p)/532,0,1))*100+'%';
   $('rank').textContent=deck?'抢占阶梯口':`第 ${1+game.players.filter(q=>R.progress(q)>R.progress(p)).length} / 8`;
-  $('note').textContent=$('count').textContent?'':p.dead?(p.cp?'落水 · 返回检查点':'落水 · 救生圈送回艇尾'):p.net?'按头顶键或 J 破网！':t<game.until?game.msg:deck&&R.slope(t)<=0?'阶梯转为下坡，可以登岸！':s<-6&&s>=-16&&R.slope(t)>0?'上坡会滑，准备再跳！':t<3?'靠近足球，按头顶键或 J 爆射':s<-16&&!deck?(p.x<-2.5?'向右靠近阶梯 →':p.x>2.5?'← 向左靠近阶梯':'向前登岸'):s>=0&&s<12?'分散站位，靠近白线保持平衡':s>189&&s<201?'踩红就碎，绕开前面的脚印':s>272&&s<284?'躲开足球，被兜住就头顶破网':'';
+  $('note').textContent=$('count').textContent?'':p.dead?(p.cp?'落水 · 返回检查点':p.dead>130?'落水 · 随水流返回':p.dead>77?'旋涡 · 靠近舷梯':'正在爬回甲板'):t<game.until?game.msg:deck&&R.slope(t)<=0?'阶梯转为下坡，可以登岸！':s<-6&&s>=-16&&R.slope(t)>0?'上坡会滑，准备再跳！':t<3?'靠近足球，按头顶键或 J 爆射':s<-16&&!deck?(p.x<-2.5?'向右靠近阶梯 →':p.x>2.5?'← 向左靠近阶梯':'向前登岸'):s>=0&&s<24?'靠左侧白线跑，倾斜时往高处跳':s>=24&&s<36?'向右跳过缺口，空中再按飞扑':s>189&&s<201?'绕开缺口，跳起再按可飞扑':s>272&&s<284?'躲开足球、弹跳篮球和滚动哑铃':'';
   notices(p);
   const air=p.y>0||p.v>0,busy=p.dead||p.lock;
-  meter('fire',busy||p.dive?0:1-p.cd/R.cooldown,p.net?'破网':game.canShoot(p)?'爆射':'头顶');
+  meter('fire',busy||p.dive?0:1-p.cd/R.cooldown,game.canShoot(p)?'爆射':'头顶');
   const remaining=(p.v+Math.sqrt(p.v*p.v+46*Math.max(0,p.y)))/23;
-  meter('jump',busy||p.net?0:air?1-remaining/.79:1,p.dive?'飞扑中':air?'飞扑':'跳跃');
+  meter('jump',busy?0:air?1-remaining/.85:1,p.dive?'飞扑中':air?'飞扑':'跳跃');
 
  }
  function frame(now){const dt=Math.min(.2,Math.max(0,(now-last)/1000));last=now;

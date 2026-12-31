@@ -15,19 +15,24 @@ const HarborPlay=window.HarborPlay=(()=>{
  const progress=p=>p.turn?420+10+p.x:p.s;
  function create(practice=false,random=Math.random){
   const rows=doors.map(()=>{const a=Math.floor(random()*5);return Array.from({length:5},(_,i)=>({good:i===a,seen:false}))});
-  const players=Array.from({length:8},(_,i)=>({i,x:(i%4-1.5)*2.6,s:practice?(i<4?0:3):(i<4?-25.5:-20.5),y:0,v:0,vx:0,vs:0,fx:0,fs:1,lock:0,safe:0,cd:0,shield:0,rush:0,net:null,dead:0,cp:0,turn:false,dive:false,done:0,taken:new Map(),head:0,shot:0,speed:i?5.95+random()*1.05:7.6}));
+  const players=Array.from({length:8},(_,i)=>({i,x:(i%4-1.5)*2.6,s:practice?(i<4?0:3):(i<4?-25.5:-20.5),y:0,v:0,vx:0,vs:0,fx:0,fs:1,lock:0,safe:0,cd:0,shield:0,rush:0,slip:0,dead:0,cp:0,turn:false,dive:false,done:0,taken:new Map(),head:0,shot:0,speed:i?5.95+random()*1.05:7.6}));
   const distance=(a,b)=>hypot(a.x-b.x,projected(a.s,g.t)-projected(b.s,g.t));
   const boards=C.boards.map(()=>({angle:0,w:0}));
   const cells=C.cells.map(c=>({...c,breakAt:0,back:0}));
   const tile=(s,x)=>{const c=C.cellAt(s,x);return c&&cells[c.id]};
   const tilt=s=>Math.tan(boards[boardAt(s)]?.angle||0);
-  const floor=p=>height(p.s,p.x,g.t)+p.x*tilt(p.s),level=p=>floor(p)+p.y;
+  const offset=(s,x)=>(x-(C.axes[boardAt(s)]??0))*tilt(s);
+  function press(p,power){
+   const i=boardAt(p.s);
+   if(i>=0)boards[i].w=clamp(boards[i].w-(p.x-C.axes[i])*power,-2,2);
+  }
+  const floor=p=>height(p.s,p.x,g.t)+offset(p.s,p.x),level=p=>floor(p)+p.y;
   const ball={x:-9+13*random(),s:-23+(random()-.5)*1.2,vx:0,vs:0,hot:0,owner:-1};
-  const g={effects:[],feed:[],players,rows,ball,ready:180,t:practice?31:0,frame:practice?1860:0,boards,cells,tilt,floor,obstacles:Array.from({length:C.obstacles},(_,i)=>({net:!!(i%2),torn:false})),arrivals:[],msg:'',until:0,step};
+  const g={effects:[],feed:[],players,rows,ball,ready:180,t:practice?31:0,frame:practice?1860:0,boards,cells,tilt,floor,obstacles:Array.from({length:C.obstacles},(_,i)=>C.hillPose(i,practice?31:0)),arrivals:[],msg:'',until:0,step};
   function tell(p,text){if(!p.i){g.msg=text;g.until=g.t+1.35}}
   function pulse(kind,x,y,s,local){g.effects.push({kind,x,y,s,local,t:g.t})}
   function hit(p,x,s,text,source=null,shot=false,direct=false){
-   if(p.dead||p.done||p.net)return false;
+   if(p.dead||p.done)return false;
    // A direct shot beats ordinary stagger immunity, never rescue protection.
    const blocked=p.safe&&(!direct||p.rescued>g.t||p.guarded>g.t);
    if(blocked||p.shield){
@@ -140,6 +145,60 @@ const HarborPlay=window.HarborPlay=(()=>{
    }
    b.hot=Math.max(0,b.hot-dt);if(!b.hot){b.vx*=.92;b.vs*=.92}
   }
+  // Vertical sheep capsule vs sphere, or three finite coaxial cylinders for the dumbbell.
+  function hillClearance(x,s,y,b){
+   const dx=x-b.x,ds=s-b.s,k=b.scale,{kind,r,plateX,plateHalf,gripHalf,gripR}=b.type;
+   const feet=3+C.rise(s)+y,dy=Math.max(0,feet+.84-b.y,b.y-(feet+1.46));
+   if(kind!=='dumbbell')return hypot(dx,ds,dy)-r*k-.84;
+   const radial=hypot(ds,dy);
+   const gap=(x,half,r)=>hypot(Math.max(0,abs(x)-half*k),Math.max(0,radial-r*k));
+   return Math.min(gap(dx,gripHalf,gripR),gap(abs(dx)-plateX*k,plateHalf,r))-.84;
+  }
+  const hillSteps=12,hillDt=5/60;
+  let hillForecastFrame=-1,hillForecast=[];
+  function hillDodge(p,preferred){
+   if(!g.obstacles.some(b=>b.s>p.s-4&&b.s<p.s+24))return {target:preferred,go:1};
+   if(hillForecastFrame!==g.frame){
+    hillForecastFrame=g.frame;
+    hillForecast=Array.from({length:hillSteps},(_,j)=>Array.from({length:C.obstacles},(_,i)=>C.hillPose(i,g.t+(j+1)*hillDt)));
+   }
+   const speed=p.speed*(p.rush?1.42:1),lanes=[preferred,p.x,-8,-5.4,-2.7,0,2.7,5.4,8];
+   let best=Infinity,answer;
+   for(const go of [1,.35,0])for(const target of lanes){
+    let x=p.x,s=p.s,vx=p.vx,vs=p.vs;
+    let cost=(1-go)*6+.16*abs(target-preferred)+.13*abs(target-p.x);
+    for(let j=0;j<hillSteps&&cost<best;j++){
+     const t=(j+1)*hillDt,y=Math.max(0,p.y+p.v*t-11.5*t*t);
+     const steer=clamp(target-x,-1,1),n=Math.max(1,hypot(steer,go));
+     const tx=speed*steer/n,ts=speed*go/n;
+     // Match the 60 Hz velocity response across five simulated ticks.
+     const decay=1-(y?(p.dive?1.15:5):14)/60;
+     const k=1-decay**5,mean=decay*k/((1-decay)*5);
+     x=clamp(x+(tx+(vx-tx)*mean)*hillDt,-9.1,9.1);s+=(ts+(vs-ts)*mean)*hillDt;
+     vx+=(tx-vx)*k;vs+=(ts-vs)*k;
+     for(const b of hillForecast[j]){
+      if(b.scale<=.025||abs(s-b.s)>3.25||abs(x-b.x)>3.4)continue;
+      const d=hillClearance(x,s,y,b);
+      if(d<.36)cost+=(d<0?12:0)+6*(.36-d);
+     }
+    }
+    if(cost<best){best=cost;answer={target,go}}
+   }
+   return answer;
+  }
+  function hillContact(p){
+   for(const b of g.obstacles){
+    if(b.scale<=.025||abs(p.s-b.s)>3||abs(p.x-b.x)>3||hillClearance(p.x,p.s,p.y,b)>=0)continue;
+    const side=Math.sign(p.x-b.x||p.vx||p.i%2-.5),kind=b.type.kind;
+    const weight=kind==='dumbbell',basket=kind==='basketball';
+    const dx=basket?clamp(.66*b.vx+3.4*side,-10,10):side*(weight?7.5:5.3);
+    if(hit(p,dx,weight?-13:basket?-8:-10,weight?'躲开滚动哑铃！':basket?'小心弹跳篮球！':'小心滚动足球！')){
+     pulse('bash',p.x,level(p)+1.25,p.s,!p.i);
+    }
+    // At most one obstacle response per frame, including a shield block.
+    break;
+   }
+  }
   function bot(p){
    const {s,x,i}=p;let target=sin(g.t*.95+i*4)*4,go=1,jump=false,fire=false;
    if(s<-16){
@@ -149,8 +208,10 @@ const HarborPlay=window.HarborPlay=(()=>{
    if(s<-16&&g.t>=19&&s>-18&&slope(g.t)>0&&!p.y)jump=true;
    if(s<6)return {x:clamp(target-x,-1,1),go,jump,fire};
    if(s<77){
-    const a=tilt(s);target=(i%3-1)*2.15+clamp(a*14,-3,3);
-    if(Math.abs(a)>.18&&x*a<-.35)jump=true;
+    const a=tilt(s),axis=s<29?C.axes[0]:s<40?0:s<54?C.axes[1]:0;
+    target=axis+(i%3-1)*1.85+clamp(a*14,-3,3);
+    if(!p.y&&(s>32.9&&s<35.1||abs(a)>.19&&(x-axis)*a<-.5||s>56&&s<59))jump=true;
+    if(p.y>0&&!p.dive&&p.v<2&&s>33&&s<37)jump=true;
    }else if(s<130)jump=fans.some(f=>f.s-s>1.6&&f.s-s<1.85)&&!p.y;
    else if(s<191){
     target=(i%3-1)*1.25;
@@ -163,21 +224,28 @@ const HarborPlay=window.HarborPlay=(()=>{
     // Pick a clear approach after a rescue rather than following a broken trail.
     if(s<194&&p.route==null){
      const lanes=[-12.9,-9.45,-6,-2.55,.9,4.35,7.8,11.25];
-     const cost=x=>cells.reduce((n,c)=>n+(abs(c.x-x)<1.72&&c.s<239&&(c.hole||c.back||c.breakAt)?1:0),0)
-       +players.filter(q=>q!==p&&!q.dead&&q.s>190&&q.s<250&&q.route===x).length*8;
+     const cost=x=>cells.reduce((n,c)=>n+(abs(c.x-x)<1.72&&(c.back||c.breakAt)?1:0),0)
+       +players.filter(q=>q!==p&&!q.dead&&q.s>190&&q.s<256&&q.route===x).length*8;
      p.route=lanes.reduce((a,b)=>cost(b)<cost(a)?b:a,lanes[i]);
     }
     target=p.route??0;
     if(s<195&&abs(x-clamp(target,-9,9))>1.1)go=.14;
     if(s>193){
-     const unsafe=c=>!c||c.hole||c.back||c.breakAt&&c.breakAt<g.frame+38;
-     const bad=[.5,1,2,2.7].some(d=>honey(s+d)&&unsafe(tile(s+d,x)));
-     if(bad&&!p.dive&&(!p.y||p.v<1))jump=true;
-     if(s>263)target=clamp(target,-9,9);
+     if(s>259)target=clamp(target,-8,8);
+     const unsafe=d=>{
+      if(!honey(s+d))return false;
+      const c=tile(s+d,x+clamp(target-x,-d*.6,d*.6));
+      return c?c.hole||c.back||c.breakAt&&c.breakAt<=g.frame+d*10+4:abs(x)>10;
+     };
+     // Launch just before the lip. Only dive when the predicted landing is unsafe.
+     if(!p.y)jump=[.3,.8,1.3,1.75].some(unsafe);
+     else if(!p.dive&&p.v<2){
+      const d=(p.v+Math.sqrt(p.v*p.v+46*p.y))/23*Math.max(4,p.vs);
+      jump=unsafe(d)||unsafe(d+.6);
+     }
     }
-   }else if(s<344){
-    target=sin(i)*5;const b=g.obstacles.find(b=>b.s>s&&b.s-s<9&&abs(x-b.x)<(b.net?3.6:2.6));
-    if(b)target=clamp(b.x+(x<b.x?-4:4),-8,8);
+   }else if(s<347){
+    ({target,go}=hillDodge(p,sin(i)*5));
    }else if(s<405){
     const k=doors.findIndex(d=>d>s);if(k>=0){const r=rows[k];let lane=r.findIndex(d=>d.seen&&d.good);if(lane<0)lane=(i+k)%5;
      for(let j=0;j<5&&r[lane].seen&&!r[lane].good;j++)lane=(lane+1)%5;
@@ -191,30 +259,20 @@ const HarborPlay=window.HarborPlay=(()=>{
   function terrain(t,dt){
    boards.forEach((b,i)=>{
     let moment=0;
-    for(const p of players)if(!p.dead&&!p.done&&!p.y&&boardAt(p.s)===i)moment+=p.x;
-    // Damped pivot; no prescribed animation. Limit travel above the waterline.
-    b.w+=(-.27*moment-10*b.angle-3.7*b.w)*dt;
-    b.angle=clamp(b.angle+b.w*dt,-.25,.25);
-    if(abs(b.angle)>=.25)b.w=0;
+    const before=Math.tan(b.angle);
+    for(const p of players)if(!p.dead&&!p.done&&!p.y&&!p.v&&boardAt(p.s)===i)moment+=p.x-C.axes[i];
+    b.w+=(-.62*moment-8*b.angle-3.9*b.w)*dt;
+    b.angle=clamp(b.angle+b.w*dt,-.31,.31);
+    if(abs(b.angle)>=.31)b.w=0;
+    // A rotating floor must not carry an airborne sheep with it.
+    for(const p of players)if(!p.dead&&p.y>0&&boardAt(p.s)===i)
+     p.y+=(p.x-C.axes[i])*(before-Math.tan(b.angle));
    });
    for(const c of cells){
     if(c.back&&g.frame>=c.back)c.back=0;
     if(c.breakAt&&g.frame>=c.breakAt){c.breakAt=0;c.back=g.frame+600}
    }
-   g.obstacles.forEach((b,i)=>{
-    const d=t*8+i*11,cycle=Math.floor(d/66);
-    if(b.cycle!==cycle){b.cycle=cycle;b.torn=false;b.x=(b.net?5.7:6.3)*sin(i*4.5+cycle*2)}
-    b.s=343-d%66;
-   });
-  }
-  function caught(p,fire){
-   const b=p.net;
-   if(p.cycle!==b.cycle||b.torn){p.net=null;p.safe=.65;return false}
-   if(fire){
-    b.torn=true;p.net=null;p.head=.22;p.cd=cooldown;p.safe=.8;p.vs=9;p.fs=1;p.fx=0;
-    pulse('bash',p.x,level(p)+1.45,p.s,!p.i);tell(p,'破网！继续冲');return false;
-   }
-   p.s=b.s+.65;p.vs=-8;p.vx=0;p.fx=0;p.fs=1;return true;
+   g.obstacles.forEach((b,i)=>C.hillPose(i,t,b));
   }
   function step(input={}){
    if(g.ready){g.ready--;return}
@@ -225,32 +283,34 @@ const HarborPlay=window.HarborPlay=(()=>{
    g.feed=g.feed.filter(e=>e.until>t);
    for(const p of players){
     if(p.done)continue;
-    if(p.dead){if(!--p.dead)Object.assign(p,{x:p.fall.tx,s:p.fall.ts,y:0,v:0,vx:0,vs:0,rescued:t+1.7,safe:1.7,shield:0,rush:0,net:null,lock:0,dive:false});continue}
+    if(p.dead){if(!--p.dead)Object.assign(p,{x:p.fall.tx,s:p.fall.ts,y:0,v:0,vx:0,vs:0,rescued:t+1.7,safe:1.7,shield:0,rush:0,slip:0,lock:0,dive:false});continue}
     for(const key of ['lock','cd','safe','shield','rush','head','shot'])p[key]=Math.max(0,p[key]-dt);
     let {x=0,go=0,jump,fire}=p.i?bot(p):input;
-    if(p.net){
-     if(caught(p,p.i?g.frame-p.caught>=28+p.i*3:fire))continue;
-     fire=false;
-    }
     const n=Math.max(1,hypot(x,go));x/=n;go/=n;
     if(p.turn)[x,go]=[go,-x];
     const old=p.s,ox=p.x;
     if(!p.lock){
-     if(jump){if(!p.y&&!p.v)p.v=9;else if(!p.dive){p.dive=true;p.v=Math.max(2,p.v);p.vx=p.fx*14;p.vs=p.fs*14}}
-
+     if(jump){
+      if(!p.y&&!p.v){
+       press(p,.052);p.v=9.8;p.vx+=p.slip*.34;p.slip=0;p.launch=t;
+      }else if(p.y>0&&!p.dive){
+       const d=hypot(x,go),fx=d>.1?x/d:p.fx,fs=d>.1?go/d:p.fs;
+       p.dive=true;p.lunge=t;p.v=clamp(p.v*.6+2.6,2.8,6.6);
+       p.vx=fx*15.5;p.vs=fs*15.5;
+      }
+     }
      const k=(p.dive?1.15:p.y?5:14)*dt,speed=p.speed*(p.rush?1.42:1);
      if(!p.head&&!p.shot&&hypot(x,go)>.1){p.fx=x/hypot(x,go);p.fs=go/hypot(x,go)}
      if(fire)attack(p);
      p.vx+=(x*speed-p.vx)*k;p.vs+=(go*speed-p.vs)*k;
     }
-    const lean=tilt(old),airborne=p.y>0||p.v>0;
-    if(lean&&!airborne){
-     const slide=clamp((abs(lean)-.085)/.15,0,1);
-     p.vx-=Math.sign(lean)*slide*155*dt;
-    }
-    p.x+=p.vx*dt;p.s+=p.vs*dt;p.v-=23*dt;p.y+=p.v*dt;
+    const lean=tilt(old),airborne=p.y!==0||p.v!==0;
+    // Sliding is independent of steering friction; steep slopes overpower running.
+    const downhill=airborne?0:-Math.sign(lean)*Math.max(0,abs(lean)-.055)*53;
+    p.slip+=(downhill-p.slip)*(lean&&!airborne?4:12)*dt;
+    p.x+=(p.vx+p.slip)*dt;p.s+=p.vs*dt;p.v-=23*dt;p.y+=p.v*dt;
     if(lean||tilt(p.s)){
-     const delta=ox*lean-p.x*tilt(p.s);
+     const delta=offset(old,ox)-offset(p.s,p.x);
      if(!airborne&&delta<-.42){p.s=old;p.vs=0}
      else if(airborne||delta>.42)p.y+=delta;
     }
@@ -270,48 +330,47 @@ const HarborPlay=window.HarborPlay=(()=>{
     if(p.s>=-6){p.cp=Math.max(p.cp,1);p.s=Math.max(p.s,-5.8)}else if(p.cp)p.s=-5.8;
     if(!p.turn&&p.s>=420){p.turn=true;p.s=420;p.vx=p.vs;p.vs=0;tell(p,'右转完成 · 继续向前过牌楼')}
     if(p.turn){p.s=clamp(p.s,415.6,424.4);p.x=Math.max(-9.3,p.x);if(p.x>=102){p.done=t;p.x=102;g.arrivals.push(p.i);continue}}
-    else if(p.s>=-6&&boardAt(p.s)<0&&!honey(p.s)&&!narrow(p.s))p.x=clamp(p.x,-9.4,9.4);
+    else if(p.s>=-6&&boardAt(p.s)<0&&!C.channel(p.s)&&!honey(p.s)&&!narrow(p.s))p.x=clamp(p.x,-9.4,9.4);
     const c=tile(p.s,p.x);
     const off=p.s<-16?abs(p.x)>18.9||p.s<-30:p.s<-6?abs(p.x)>3:
-     narrow(p.s)?abs(p.x)>3.8:boardAt(p.s)>=0?abs(p.x)>10*Math.cos(boards[boardAt(p.s)].angle):
+     narrow(p.s)?abs(p.x)>3.8:C.channel(p.s)?true:boardAt(p.s)>=0?abs(p.x-C.axes[boardAt(p.s)])>C.halfWidth*Math.cos(boards[boardAt(p.s)].angle)||floor(p)<.25:
      honey(p.s)?(c?c.hole||c.back:abs(p.x)>10||p.s>196.5&&p.s<267.5):false;
     if(!off&&p.y<=0&&p.y>-.45){
+     if(airborne&&p.v< -1){
+      press(p,Math.min(.095,-p.v*.008));p.land=t;p.impact=Math.min(1,-p.v/9);
+     }
      p.v=p.y=0;p.dive=false;
      if(c&&!c.breakAt)c.breakAt=g.frame+54;
     }
-    if(p.y<-.45||(!p.cp&&off&&p.y<=0)){
+    if(p.y<-.45||off&&p.y<=0&&(!p.cp||boardAt(p.s)>=0&&floor(p)<.25)){
      const c=p.credit;
      if(c&&c.until>=t){g.feed.push({...c,victim:p.i,until:t+3.4,variant:g.frame%4});g.feed=g.feed.slice(-3)}
-     p.route=null;p.credit=null;p.dead=138;p.dive=false;p.shield=p.rush=p.head=0;
+     p.route=null;p.credit=null;p.dead=p.cp?138:252;p.dive=false;p.shield=p.rush=p.head=0;
      const side=p.s>-23?1:-1;
      // Clear the rounded hull and side fins before descending to sea level.
      const shore=p.cp?0:side*(abs(p.x)>10?15:12);
      p.fall={x:p.x,s:projected(p.s,t),h:floor(p),water:p.cp?p.s:onRamp(p.s)?clamp(projected(p.s,t),-12,-9):-23+shore,
-      wx:p.cp?p.x:onRamp(p.s)?Math.sign(p.x||1)*6:clamp(p.x,-19,19),tx:p.cp?0:-12,ts:p.cp||-23};
-     tell(p,p.cp?'落水！救生圈送回检查点':'落水！救生圈送回艇尾');continue;
+      wx:p.cp?p.x:onRamp(p.s)?Math.sign(p.x||1)*6:clamp(p.x,-19,19),tx:0,ts:p.cp};
+     if(!p.cp){
+      const f=p.fall,end=C.rescue(f.wx,f.water,1);
+      f.tx=end.x;f.ts=end.s;
+     }
+     tell(p,p.cp?'落水！救生圈送回检查点':'落水！顺流返回旋涡');continue;
     }
     if(p.turn||p.s<0)continue;
-    if(!p.y)for(const c of [7,42,76,131,156,173,193,272,303,332,350,369,391,410])if(p.s>=c&&p.cp<c)p.cp=c;
+    if(!p.y)for(const c of [7,61,76,131,156,173,193,272,303,332,350,369,391,410])if(p.s>=c&&p.cp<c)p.cp=c;
     items.forEach(([s,x,blue],i)=>{if(!p.taken.has(i)&&abs(s-p.s)<1&&abs(x-p.x)<1.5&&p.y<2.1){p.taken.set(i,t);if(blue)p.shield=6;else p.rush=3;pulse(blue?'shield':'speed',p.x,level(p)+1,p.s,!p.i);tell(p,blue?'护盾 · 挡一次攻击':'加速 3 秒')}});
     for(const f of fans){const a=t*f.w,dx=p.x-f.x,dz=p.s-f.s,r=dx*cos(a)+dz*sin(a);if(abs(r)<7.55&&abs(dz*cos(a)-dx*sin(a))<.85&&p.y<1)hit(p,-sin(a)*Math.sign(r*f.w)*9,-6,'跳过粉色横杆！')}
     doors.forEach((s,k)=>{if(old<s-.65&&p.s>=s-.65){const d=rows[k][clamp(Math.floor((p.x+10)/4),0,4)];if(!d.good||abs(p.x-(rows[k].indexOf(d)*4-8))>1.2){p.s=s-.8;p.vs=-5;p.lock=.26;tell(p,d.good?'对准门中央':'假门！换一扇')}else if(!d.seen)tell(p,'撞开真门！');if(!d.good||p.s>=s-.65){if(!d.seen)d.at=t;d.seen=true}}});
     for(const s of swings){const a=swing(s,t);if(hypot(p.s-s,p.x-6*sin(a),p.y+.85-(7.1-6*cos(a)))<2)hit(p,Math.sign(cos(t*2+s))*10,-3,'摆锤！等它荡开')}
-    for(const b of g.obstacles){
-     if(!b.net){
-      if(hypot(p.s-b.s,p.x-b.x,p.y-.75)<2.08)hit(p,(p.x-b.x)*4,-10,'小心滚动足球！');
-     }else if(!b.torn&&!p.safe&&abs(p.s-b.s)<.92&&abs(p.x-b.x)<3.4&&p.y<3){
-      if(p.shield){hit(p,0,0,'');continue}
-      Object.assign(p,{net:b,cycle:b.cycle,caught:g.frame,lock:0,y:0,v:0,cd:0,dive:false,head:0});
-      caught(p,false);break;
-     }
-    }
+    hillContact(p);
    }
    separate();moveBall(dt);
   }
   // Project equal-mass bodies in both horizontal axes, then reapply solid boundaries.
   // Never let a correction skip a trigger plane or shove someone through the cabin.
   function separate(){
-   const live=players.filter(p=>!p.done&&!p.dead&&!p.net);
+   const live=players.filter(p=>!p.done&&!p.dead);
    for(const p of live){p.baseS=p.s;p.baseX=p.x}
    for(let pass=0;pass<18;pass++){
     let overlap=false;
@@ -333,7 +392,7 @@ const HarborPlay=window.HarborPlay=(()=>{
       }else if(q.baseS<-6){if(!q.lock&&abs(q.baseX)<3)q.x=clamp(q.x,-2.05,2.05);q.s=clamp(q.s,-16,-6.01)}
       else if(q.turn){q.s=clamp(q.s,415.6,424.4);q.x=clamp(q.x,-9.3,101.99)}
       else {
-       q.s=clamp(q.s,-5.8,419.99);if(boardAt(q.s)<0&&!honey(q.s))q.x=clamp(q.x,-9.1,9.1);
+       q.s=clamp(q.s,-5.8,419.99);if(boardAt(q.s)<0&&!C.channel(q.s)&&!honey(q.s))q.x=clamp(q.x,-9.1,9.1);
        for(const s of doors){
         if(q.baseS<s-.65)q.s=Math.min(q.s,s-.651);
         else if(q.baseS<s+1.1){q.s=Math.max(q.s,s-.65);const lane=rows[doors.indexOf(s)].findIndex(d=>d.good)*4-8;q.x=clamp(q.x,lane-1,lane+1)}
