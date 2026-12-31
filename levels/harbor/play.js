@@ -29,9 +29,9 @@ function startCamera(world){
  let audio;
  function sound(e){
   if(!e.local||!audio||audio.state!=='running')return;
-  const [from,to,len]=({boom:[180,35,.26],bash:[245,51,.13],kick:[360,86,.11],block:[830,340,.17]})[e.kind];
+  const [from,to,len]=({boom:[180,35,.26],bash:[285,46,.17],kick:[360,86,.11],block:[830,340,.17]})[e.kind];
   const tone=audio.createOscillator(),gain=audio.createGain(),now=audio.currentTime;
-  tone.type='triangle';tone.frequency.setValueAtTime(from,now);tone.frequency.exponentialRampToValueAtTime(to,now+len);
+  tone.type=e.kind==='bash'?'sine':'triangle';tone.frequency.setValueAtTime(from,now);tone.frequency.exponentialRampToValueAtTime(to,now+len);
   gain.gain.setValueAtTime(.001,now);gain.gain.linearRampToValueAtTime(.24,now+.004);gain.gain.exponentialRampToValueAtTime(.001,now+len);
   tone.connect(gain).connect(audio.destination);tone.start(now);tone.stop(now+len);
  }
@@ -92,10 +92,16 @@ function startCamera(world){
   $('fire').classList.toggle('loaded',game.canShoot(p)&&!p.cd&&!p.lock);
  }
  function hud(){const p=game.players[0],t=game.t,s=p.s,deck=t<30&&s<-16;
+  const timer=$('gateTimer'),left=Math.max(0,Math.ceil(30-t)),timing=!practice&&!game.ready&&left>0&&s<4&&R.gateGap(game.gate.angle)<R.hatch.clearance;
+  timer.hidden=!timing;$('seconds').textContent=left;timer.classList.toggle('urgent',left<=5);
+  $('hud').classList.toggle('timing',timing);
+  $('hud').classList.toggle('rescue',!!(p.dead&&p.cp));
+  $('hud').classList.toggle('hurt',t-p.struck<.15);
+  $('hud').classList.toggle('impact',t-p.connected<.11);
   const label=p.turn?'出口引桥':s<0?'登岸阶梯':s<76?'双跷跷板':s<131?'旋转横杆':s<193?'大摆锤':s<272?'蜂窝碎地':s<348?'障碍登山':'真假门';
   $('count').textContent=game.ready?Math.ceil(game.ready/60):t-(practice?31:0)<.6?'出发！':'';
   $('buttons').hidden=$('stick').hidden=!!game.ready;
-  $('phase').textContent=game.ready?'全员就位':deck?`肘击大作战 · ${Math.ceil(30-t)} 秒`:label;
+  $('phase').textContent=game.ready?'全员就位':deck?'甲板乱斗':label;
   $('bar').style.width=(deck?t/30:R.clamp(R.progress(p)/532,0,1))*100+'%';
   $('rank').textContent=deck?'抢占阶梯口':`第 ${1+game.players.filter(q=>R.progress(q)>R.progress(p)).length} / 8`;
   if(p.dead&&!p.cp){
@@ -109,7 +115,7 @@ function startCamera(world){
    meter('jump',f.grip?f.rung/10:0,f.crest?'登船':'攀爬');
    return;
   }
-  $('note').textContent=$('count').textContent?'':p.dead?'落水 · 返回检查点':t<game.until?game.msg:s>=-16&&s<4&&t<30&&R.slope(t)<=0?(R.gateGap(game.gate.angle)>=R.hatch.clearance?'对准门缝，向前冲！':'向前跳撞开岸门 · 阶梯停稳自动开门'):s<-6&&s>=-16&&R.slope(t)>0?'上坡会滑，准备再跳！':t<3?'靠近足球，按头顶键或 J 爆射':s<-16&&!deck?(p.x<-2.5?'向右靠近阶梯 →':p.x>2.5?'← 向左靠近阶梯':'向前登岸'):s>=0&&s<24?'靠左侧白线跑，倾斜时往高处跳':s>=24&&s<36?'向右跳过缺口，空中再按飞扑':s>189&&s<201?'绕开缺口，跳起再按可飞扑':s>272&&s<284?'躲开足球、弹跳篮球和滚动哑铃':'';
+  $('note').textContent=$('count').textContent?'':p.dead?'落水 · 返回检查点':p.turn?'引桥加速 · 按住前进冲过牌楼':t<game.until?game.msg:s>=-16&&s<4&&t<30&&R.slope(t)<=0?(R.gateGap(game.gate.angle)>=R.hatch.clearance?'对准门缝，向前冲！':'向前跳撞开岸门 · 阶梯停稳自动开门'):s<-6&&s>=-16&&R.slope(t)>0?'上坡会滑，准备再跳！':t<3?'靠近足球，按头顶键或 J 爆射':s<-16&&!deck?(p.x<-2.5?'向右靠近阶梯 →':p.x>2.5?'← 向左靠近阶梯':'向前登岸'):s>=0&&s<24?'靠左侧白线跑，倾斜时往高处跳':s>=24&&s<36?'向右跳过缺口，空中再按飞扑':s>189&&s<201?'绕开缺口，跳起再按可飞扑':s>272&&s<284?'躲开足球、弹跳篮球和滚动哑铃':'';
   notices(p);
   const air=p.y>0||p.v>0,busy=p.dead||p.lock;
   const guard=!p.dead&&HarborCourse.onLanding(p.x,p.s);
