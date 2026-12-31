@@ -109,7 +109,7 @@ function startCamera(world){
    meter('jump',f.grip?f.rung/10:0,f.crest?'登船':'攀爬');
    return;
   }
-  $('note').textContent=$('count').textContent?'':p.dead?'落水 · 返回检查点':t<game.until?game.msg:deck&&R.slope(t)<=0?'阶梯转为下坡，可以登岸！':s<-6&&s>=-16&&R.slope(t)>0?'上坡会滑，准备再跳！':t<3?'靠近足球，按头顶键或 J 爆射':s<-16&&!deck?(p.x<-2.5?'向右靠近阶梯 →':p.x>2.5?'← 向左靠近阶梯':'向前登岸'):s>=0&&s<24?'靠左侧白线跑，倾斜时往高处跳':s>=24&&s<36?'向右跳过缺口，空中再按飞扑':s>189&&s<201?'绕开缺口，跳起再按可飞扑':s>272&&s<284?'躲开足球、弹跳篮球和滚动哑铃':'';
+  $('note').textContent=$('count').textContent?'':p.dead?'落水 · 返回检查点':t<game.until?game.msg:deck&&s>-24&&Math.abs(p.x)<5?(game.gate.open*R.hatch.half>=R.hatch.clearance?'对准门缝，提前登岸！':game.gate.hits?'已撞松 · 阶梯放平后开门':'跳起再按飞扑撞门 · 停稳自动开门'):s<-6&&s>=-16&&R.slope(t)>0?'上坡会滑，准备再跳！':t<3?'靠近足球，按头顶键或 J 爆射':s<-16&&!deck?(p.x<-2.5?'向右靠近阶梯 →':p.x>2.5?'← 向左靠近阶梯':'向前登岸'):s>=0&&s<24?'靠左侧白线跑，倾斜时往高处跳':s>=24&&s<36?'向右跳过缺口，空中再按飞扑':s>189&&s<201?'绕开缺口，跳起再按可飞扑':s>272&&s<284?'躲开足球、弹跳篮球和滚动哑铃':'';
   notices(p);
   const air=p.y>0||p.v>0,busy=p.dead||p.lock;
   const guard=!p.dead&&HarborCourse.onLanding(p.x,p.s);

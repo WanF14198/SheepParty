@@ -6,6 +6,7 @@ const HarborPlay=window.HarborPlay=(()=>{
  const fans=C.fans.map((s,i)=>({s,x:i%2?2:-2,w:i%2?-1.55:1.35}));
  // s is a material coordinate on the gangway. Project the same rigid span in physics and rendering.
  const slope=t=>{const u=clamp(t/30,0,1);return 1.17*(1-u*u*(3-2*u))-Math.atan(.24)};
+ const hatch={s:-16.25,half:3.25,clearance:.9};
  const span=Math.hypot(10,2.4),onRamp=s=>s>=-16&&s<-6;
  const projected=(s,t)=>onRamp(s)?-16+(s+16)*span*.1*cos(slope(t)):s;
  const height=(s,x=0,t=30)=>s<-16?5.4:onRamp(s)?5.4+(s+16)*span*.1*sin(slope(t)):3+C.rise(s)-(s>=413?clamp(x-10,0,80)*.18:0);
@@ -27,7 +28,8 @@ const HarborPlay=window.HarborPlay=(()=>{
   }
   const floor=p=>height(p.s,p.x,g.t)+offset(p.s,p.x),level=p=>floor(p)+p.y;
   const ball={x:-9+13*random(),s:-23+(random()-.5)*1.2,vx:0,vs:0,hot:0,owner:-1};
-  const g={effects:[],feed:[],players,rows,ball,ready:180,t:practice?31:0,frame:practice?1860:0,boards,cells,tilt,floor,obstacles:Array.from({length:C.obstacles},(_,i)=>C.hillPose(i,practice?31:0)),arrivals:[],msg:'',until:0,step};
+  const gate={open:practice?1:0,hits:0,impact:-1};
+  const g={gate,effects:[],feed:[],players,rows,ball,ready:180,t:practice?31:0,frame:practice?1860:0,boards,cells,tilt,floor,obstacles:Array.from({length:C.obstacles},(_,i)=>C.hillPose(i,practice?31:0)),arrivals:[],msg:'',until:0,step};
   function tell(p,text){if(!p.i){g.msg=text;g.until=g.t+1.35}}
   function pulse(kind,x,y,s,local){g.effects.push({kind,x,y,s,local,t:g.t})}
   function hit(p,x,s,text,source=null,shot=false,direct=false){
@@ -213,9 +215,9 @@ const HarborPlay=window.HarborPlay=(()=>{
    const {s,x,i}=p;let target=sin(g.t*.95+i*4)*4,go=1,jump=false,fire=false;
    if(s<-16){
     if(g.t<20){const q=nearby(p)||ball;target=clamp(q.x+2*sin(g.t+i),-12,4);go=clamp((q.s-s)*.65+sin(g.t*2+i)*.65,-1,1);fire=(g.frame+13*i)%78===0}
-    else {target=(i%3-1)*1.97;go=abs(x)>2.34?clamp(-20-s,-1,1):1}
+    else {target=(i%3-1)*1.97;go=abs(x)>2.55?clamp(-20-s,-1,1):1}
    }else if(s<6){target=(i%3-1)*1.97;fire=s<-6&&(g.frame+i*17)%91===0}
-   if(s<-16&&g.t>=19&&s>-18&&slope(g.t)>0&&!p.y)jump=true;
+   if(s<-16&&g.t>=20&&gate.open>0&&gate.open<1&&abs(x)<2.35)target=0;
    if(s<6)return {x:clamp(target-x,-1,1),go,jump,fire};
    if(s<77){
     const a=tilt(s),axis=s<29?C.axes[0]:s<40?0:s<54?C.axes[1]:0;
@@ -341,10 +343,29 @@ const HarborPlay=window.HarborPlay=(()=>{
    f.rung=clamp(f.rung+speed*(p.i?.064:.075)*(f.swing>9?.38:1),0,10);
    if(f.rung>=10){f.crest=1;p.x=w.x1;p.s=f.ts;p.y=0}
   }
+  // Both leaves travel by half a doorway. A steep ramp allows only a crack.
+  function moveGate(t,dt){
+   const target=t>=30?1:Math.min(slope(t)>0?.18:1,gate.hits*.4);
+   gate.open=Math.min(target,gate.open+dt*(t>=30?1.25:1.55));
+  }
+  function gateContact(p,old,ox,impact){
+   const stop=hatch.s-1,edge=hatch.half*gate.open,limit=edge-hatch.clearance;
+   if(old>=-16||p.s<=stop||abs(p.x)<=limit||abs(p.x)>edge+hatch.half+.65)return;
+   // Already in the gap: slide along the inner edge rather than popping back out.
+   if(old>stop&&abs(ox)<=limit){p.x=clamp(p.x,-limit,limit);p.vx=0;return}
+   p.s=stop;
+   if(impact&&p.dive&&p.vs>4&&gate.open<1&&abs(p.x)<hatch.half){
+    gate.impact=g.t;gate.hits=Math.min(3,gate.hits+1);
+    p.dive=false;p.vs=-3;p.v=Math.min(p.v,1);p.lock=.12;
+    pulse('bash',p.x,level(p)+.75,hatch.s,!p.i);
+    tell(p,slope(g.t)>0?'撞松门锁！阶梯放平后提前开门':'撞开了！对准门缝冲');
+   }else p.vs=Math.min(0,p.vs);
+  }
   function step(input={}){
    if(g.ready){g.ready--;return}
    const dt=1/60,t=g.t=++g.frame/60;
-   if(g.frame===1800&&players[0].s<-16)tell(players[0],'阶梯放下！向前冲');
+   moveGate(t,dt);
+   if(g.frame===1800&&players[0].s<-16)tell(players[0],'阶梯停稳，闸门开启！');
    terrain(t,dt);
    g.effects=g.effects.filter(e=>t-e.t<.4);
    g.feed=g.feed.filter(e=>e.until>t);
@@ -393,7 +414,7 @@ const HarborPlay=window.HarborPlay=(()=>{
      else if(airborne||delta>.42)p.y+=delta;
     }
     const a=slope(t);
-    if(old<-16&&p.s>=-16&&a>0&&abs(p.x)<3&&p.y<=0){p.s=-16.01;p.vs=0}
+    gateContact(p,old,ox,true);
     if(onRamp(p.s)&&a>0&&abs(p.x)<3){
      if(p.y>0)p.y-=Math.max(0,p.s-Math.max(-16,old))*sin(a)*span*.1;
      if(p.y<=0&&!p.lock){p.y=p.v=0;p.vs=-3-5*sin(a);p.s=Math.max(-16.45,old+p.vs*dt);p.dive=false}
@@ -465,6 +486,7 @@ const HarborPlay=window.HarborPlay=(()=>{
       q.vx+=nx*impulse*k;q.vs+=ns*impulse*k;
       if(q.baseS<-16){
        q.s=Math.min(q.s,-16.01);
+       gateContact(q,q.baseS,q.baseX,false);
        if(q.x>5&&q.x<17&&abs(q.s+23)<5.2){
         if(q.baseX<=5)q.x=5;else if(q.baseX>=17)q.x=17;else q.s=-23+Math.sign(q.baseS+23)*5.2;
        }
@@ -484,5 +506,5 @@ const HarborPlay=window.HarborPlay=(()=>{
   }
   return g;
  }
- return {create,slope,span,projected,radius,cooldown,height,swing,progress,fans,doors,swings,clamp};
+ return {create,hatch,slope,span,projected,radius,cooldown,height,swing,progress,fans,doors,swings,clamp};
 })();
