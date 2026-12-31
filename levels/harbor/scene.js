@@ -33,12 +33,19 @@ function harborScene({T,scene,layout,renderer},cam){
    box(0xe94d32,0,2,.19,w-.28,3.65,.12);
    for(const y of [.4,3.6])box(gold,0,y,.28,w-.24,.27,.09);
    for(const y of [1,3])box(0x9f362e,0,y,.26,w-.35,.085,.07);
-   for(const x of [-.55,.55])for(const d of [-1,1])
+   for(const x of [-3.6,-2,0,2,3.6])box(navy,x,2,.27,.09,2.94,.07);
+   for(const x of [-1.3,0,1.3])for(const d of [-1,1])
     bar(white,[x-k*.33,2+d*.61,.32],[x+k*.28,2,.32],.14);
    box(gold,-k*(w/2-.12),2,.29,.16,3.95,.15);
   });
   const lamp=mesh(new T.BoxGeometry(1.45,.22,.22),0xff4735);
-  return {o,k,lamp};
+  const pivot=new T.Group();pivot.position.set(k*hatch.half,3,-hatch.s);root.add(pivot);
+  pivot.add(o,lamp);o.position.x=-k*hatch.half/2;lamp.position.set(-k*(hatch.half-1.2),4.09,0);
+  const post=group(({box})=>{
+   box(navy,0,2,0,.45,4.4,.5);
+   for(const y of [.55,2,3.45])box(gold,0,y,0,.56,.34,.62);
+  });post.position.copy(pivot.position);
+  return {pivot,k,lamp};
  });
  const fans=R.fans.map(f=>{const o=group(({bar,cyl,ball})=>{
   cyl(navy,0,-.52,0,1.1,.32);cyl(gold,0,0,0,.87,1.2);cyl(0xff357f,0,.69,0,.78,.2);
@@ -137,11 +144,9 @@ function harborScene({T,scene,layout,renderer},cam){
  function render(g,id,snap,dt){
   const p=g.players[0],t=g.t,clock=t+(180-g.ready)/60;
   ramp.rotation.x=R.slope(t);
-  const gap=g.gate.open*hatch.half,age=t-g.gate.impact;
-  for(const {o,k,lamp} of leaves){
-   o.position.set(k*(gap+hatch.half/2),5.4,-hatch.s-(age<.2?.15*sin(age*PI*5):0));
-   lamp.position.copy(o.position);lamp.position.y+=4.09;
-   lamp.material.color.setHex(gap>=hatch.clearance?0x39ff9c:g.gate.hits?gold:0xff4735);
+  for(const {pivot,k,lamp} of leaves){
+   pivot.rotation.y=-k*g.gate.angle;
+   lamp.material.color.setHex(R.gateGap(g.gate.angle)>=hatch.clearance?0x39ff9c:g.gate.hits?gold:0xff4735);
   }
   const b=g.ball;
   const shake=effects(g,b);
