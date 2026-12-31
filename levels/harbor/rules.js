@@ -58,12 +58,17 @@ const HarborPlay=window.HarborPlay=(()=>{
    b.hot=b.vx=b.vs=0;b.wait=.95;
   }
   // Only the exposed run across the landing is interruptible, never the ladder itself.
-  const crossing=q=>q.dead&&!q.cp&&q.fall?.crest>=12&&C.onLanding(q.x,q.s);
+  const crossing=q=>q.dead&&!q.cp&&q.fall?.crest>=1&&C.onLanding(q.x,q.s);
   function nearby(p){return players.filter(q=>q!==p&&(!q.dead||crossing(q))&&!q.done&&abs(level(q)-level(p))<1.85).sort((a,b)=>distance(a,p)-distance(b,p))[0]}
-  function attack(p){
+  function attack(p,guard=false){
    if(p.cd||p.lock||p.dive)return;
-   const q=nearby(p);p.cd=cooldown;
-   if(canShoot(p)){
+   // At the yellow rails, meet either lane before the scripted runner passes through us.
+   const incoming=guard&&players.filter(q=>crossing(q)&&distance(p,q)<=3.75&&abs(level(q)-level(p))<1.85)
+    .sort((a,b)=>distance(p,a)-distance(p,b))[0];
+   const q=incoming||nearby(p);
+   if(guard&&!incoming&&(!q||distance(p,q)>=2.85||q.safe))return;
+   p.cd=cooldown;p.guardUntil=0;
+   if(!guard&&canShoot(p)){
     const goal=target(p),lead=Math.min(.28,distance(goal,ball)/31);
     const a=Math.atan2(goal.x+lead*goal.vx-ball.x,goal.s+lead*goal.vs-ball.s);
     p.shot=.32;p.fx=sin(a);p.fs=cos(a);
@@ -71,14 +76,16 @@ const HarborPlay=window.HarborPlay=(()=>{
     pulse('kick',ball.x,6,ball.s,!p.i);tell(p,'足球爆射！');return;
    }
    p.head=.22;
-   if(q&&distance(p,q)<2.85){
-    const a=Math.atan2(q.x-p.x,q.s-p.s);
+   if(incoming||q&&distance(p,q)<2.85){
+    const a=incoming?Math.atan2(-2.5,q.s-p.s):Math.atan2(q.x-p.x,q.s-p.s);
     p.fx=sin(a);p.fs=cos(a);
     if(crossing(q)){
      // Release the scripted run at the visible contact point before applying knockback.
      Object.assign(q,{dead:0,fall:null,v:0,vx:0,vs:0,slip:0,safe:0,rescued:0,cd:0,shot:0});
     }
-    if(hit(q,13*p.fx,13*p.fs,'被顶开了！',p.i)){
+    const power=incoming?24:13;
+    if(hit(q,power*p.fx,power*p.fs,'被顶开了！',p.i)){
+     if(incoming)q.lock=.28;
      pulse('bash',q.x-.75*p.fx,level(q)+1.45,projected(q.s,g.t)-.75*p.fs,!p.i||!q.i);
      tell(p,'头顶命中！');
     }
@@ -332,7 +339,7 @@ const HarborPlay=window.HarborPlay=(()=>{
    // Releasing up holds the current rung indefinitely. No timeout or auto-revive.
    const speed=Math.abs(go)>.17?go:0;
    f.rung=clamp(f.rung+speed*(p.i?.064:.075)*(f.swing>9?.38:1),0,10);
-   if(f.rung>=10)f.crest=1;
+   if(f.rung>=10){f.crest=1;p.x=w.x1;p.s=f.ts;p.y=0}
   }
   function step(input={}){
    if(g.ready){g.ready--;return}
@@ -369,7 +376,10 @@ const HarborPlay=window.HarborPlay=(()=>{
      }
      const k=(p.dive?1.15:p.y?5:14)*dt,speed=p.speed;
      if(!p.head&&!p.shot&&hypot(x,go)>.1){p.fx=x/hypot(x,go);p.fs=go/hypot(x,go)}
-     if(fire)attack(p);
+     const guard=C.onLanding(p.x,p.s);
+     if(!guard)p.guardUntil=0;
+     else if(fire||(!p.i&&input.holdFire))p.guardUntil=g.frame+18;
+     if(fire||guard&&p.guardUntil>=g.frame)attack(p,guard);
      p.vx+=(x*speed-p.vx)*k;p.vs+=(go*speed-p.vs)*k;
     }
     const lean=tilt(old),airborne=p.y!==0||p.v!==0;
@@ -413,7 +423,7 @@ const HarborPlay=window.HarborPlay=(()=>{
     if(p.y<-.45||off&&p.y<=0&&(!p.cp||boardAt(p.s)>=0&&floor(p)<.25)){
      const c=p.credit;
      if(c&&c.until>=t){g.feed.push({...c,victim:p.i,until:t+3.4,variant:g.frame%4});g.feed=g.feed.slice(-3)}
-     p.route=null;p.credit=null;p.dead=p.cp?138:1;p.dive=false;p.head=0;
+     p.guardUntil=0;p.route=null;p.credit=null;p.dead=p.cp?138:1;p.dive=false;p.head=0;
      const side=p.s>-23?1:-1;
      // Clear the rounded hull and side fins before descending to sea level.
      const shore=p.cp?0:side*(abs(p.x)>10?15:12);

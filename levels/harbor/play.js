@@ -11,8 +11,8 @@ function startCamera(world){
  for(const d of drivers)d.root.quaternion.identity();
  picker.select(0);
  let id=0,game=R.create(),state='menu',practice=false,snap=true,last=0,acc=0;
- const keys=new Set();let climbFinger=null,jump=false,fire=false,finger=null,dx=0,dz=0;
- function resetInput(){keys.clear();climbFinger=null;jump=fire=false;finger=null;dx=dz=0;$('nub').style.transform='none'}
+ const keys=new Set();let guardFinger=null,climbFinger=null,jump=false,fire=false,finger=null,dx=0,dz=0;
+ function resetInput(){keys.clear();guardFinger=climbFinger=null;jump=fire=false;finger=null;dx=dz=0;$('nub').style.transform='none'}
  function change(mode){
   state=mode;resetInput();acc=0;last=performance.now();snap=true;
   world.scene.getObjectByName('harborActors').visible=mode!=='menu';
@@ -51,7 +51,9 @@ function startCamera(world){
   if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault();keys.add(e.code);
   if(!e.repeat){if(e.code==='Space')jump=true;if(e.code==='KeyJ')fire=true}
  });addEventListener('keyup',e=>keys.delete(e.code));
- $('fire').onpointerdown=()=>fire=true;const action=$('jump');
+ const strike=$('fire'),action=$('jump');
+ strike.onpointerdown=e=>{fire=true;guardFinger=e.pointerId;strike.setPointerCapture(e.pointerId)};
+ strike.onpointerup=strike.onpointercancel=strike.onlostpointercapture=e=>{if(guardFinger===e.pointerId)guardFinger=null};
  action.onpointerdown=e=>{
   const p=game.players[0];
   if(p.dead&&!p.cp){climbFinger=e.pointerId;action.setPointerCapture(e.pointerId)}else jump=true;
@@ -62,7 +64,7 @@ function startCamera(world){
  stick.onlostpointercapture=stick.onpointercancel=e=>{if(finger===e.pointerId){dx=dz=0;finger=null;$('nub').style.transform='none'}};
  const held=(...codes)=>+codes.some(c=>keys.has(c));
  function step(){
-  game.step({x:dx+held('KeyD','ArrowRight')-held('KeyA','ArrowLeft'),go:climbFinger!==null&&game.players[0].dead&&!game.players[0].cp?1:dz+held('KeyW','ArrowUp')-held('KeyS','ArrowDown'),jump,fire});jump=fire=false;
+  game.step({x:dx+held('KeyD','ArrowRight')-held('KeyA','ArrowLeft'),go:climbFinger!==null&&game.players[0].dead&&!game.players[0].cp?1:dz+held('KeyW','ArrowUp')-held('KeyS','ArrowDown'),jump,fire,holdFire:guardFinger!==null||keys.has('KeyJ')});jump=fire=false;
   if(game.players[0].done)change('done');
  }
  function meter(key,value,label){
@@ -110,7 +112,9 @@ function startCamera(world){
   $('note').textContent=$('count').textContent?'':p.dead?'落水 · 返回检查点':t<game.until?game.msg:deck&&R.slope(t)<=0?'阶梯转为下坡，可以登岸！':s<-6&&s>=-16&&R.slope(t)>0?'上坡会滑，准备再跳！':t<3?'靠近足球，按头顶键或 J 爆射':s<-16&&!deck?(p.x<-2.5?'向右靠近阶梯 →':p.x>2.5?'← 向左靠近阶梯':'向前登岸'):s>=0&&s<24?'靠左侧白线跑，倾斜时往高处跳':s>=24&&s<36?'向右跳过缺口，空中再按飞扑':s>189&&s<201?'绕开缺口，跳起再按可飞扑':s>272&&s<284?'躲开足球、弹跳篮球和滚动哑铃':'';
   notices(p);
   const air=p.y>0||p.v>0,busy=p.dead||p.lock;
-  meter('fire',busy||p.dive?0:1-p.cd/R.cooldown,game.canShoot(p)?'爆射':'头顶');
+  const guard=!p.dead&&HarborCourse.onLanding(p.x,p.s);
+  if(guard&&t>=game.until&&!p.lock)$('note').textContent='按住头顶，拦截翻上平台的羊';
+  meter('fire',busy||p.dive?0:1-p.cd/R.cooldown,guard?'头顶':game.canShoot(p)?'爆射':'头顶');
   const remaining=(p.v+Math.sqrt(p.v*p.v+46*Math.max(0,p.y)))/23;
   meter('jump',busy?0:air?1-remaining/.85:1,p.dive?'飞扑中':air?'飞扑':'跳跃');
 
