@@ -49,6 +49,7 @@ const HarborPlay=window.HarborPlay=(()=>{
     return false;
    }
    const head=source!==null&&!shot;
+   if(source!==null&&!p.cp){p.knocked=true;p.jumpGate=false}
    if(source!==null){p.struck=g.t;p.roll=Math.sign(x*p.fs-s*p.fx)||1}
    p.credit=source===null?null:{source,shot,until:g.t+(head?.72:1.55)};
    Object.assign(p,{vx:x,vs:s,v:direct?9:head?3.8:6,lock:direct?.47:shot?.32:head?.19:.48,safe:1.22,dive:false,head:0,shot:0});
@@ -393,7 +394,7 @@ const HarborPlay=window.HarborPlay=(()=>{
     if(p.dead){
      if(p.cp)p.dead--;else returnToDeck(p,input);
      if(!p.dead){
-      Object.assign(p,{x:p.fall.tx,s:p.fall.ts,y:0,v:0,vx:0,vs:0,falling:false,rescued:t+1.7,safe:1.7,slip:0,lock:0,dive:false});
+      Object.assign(p,{x:p.fall.tx,s:p.fall.ts,y:0,v:0,vx:0,vs:0,falling:false,knocked:false,rescued:t+1.7,safe:1.7,slip:0,lock:0,dive:false});
       if(!p.cp)Object.assign(p,{fx:1,fs:0,cd:0,shot:0,land:t,impact:.53});
       p.fall=null;
      }
@@ -441,10 +442,22 @@ const HarborPlay=window.HarborPlay=(()=>{
      if(!p.falling&&p.y<=0)p.y=0;
     }
     const a=slope(t);
+    // Outside the six-unit ramp the bow ends at the deck edge, even in flight.
+    // Enter the sea rescue from the hull, never from the raised ramp's virtual floor.
+    const overBow=!p.cp&&old<-16&&p.s>=-16&&abs(p.x)>=3&&(!p.i||p.lock||p.knocked);
+    if(overBow)p.s=-16.01;
+    if(!p.cp&&p.knocked&&p.s>=-16){
+     // Bleed off forward launch speed on the ramp. A hit cannot grant shore progress.
+     if(p.vs>0)p.vs*=.87;
+     if(a>0&&p.vs>0)p.vs*=1-.35*sin(a);
+    }
     gateContact(p,true);
     if(onRamp(p.s)&&a>0&&abs(p.x)<3){
      if(p.y>0)p.y-=Math.max(0,p.s-Math.max(-16,old))*sin(a)*span*.1;
      if(p.y<=0&&!p.lock){p.y=p.v=0;p.vs=-3-5*sin(a);p.s=Math.max(-16.45,old+p.vs*dt);p.dive=false}
+    }
+    if(!p.cp&&p.s>=-6&&(p.knocked||abs(p.x)>3)){
+     p.s=old;p.vs=Math.min(p.vs,0);
     }
     if(onRamp(old)&&p.s>=-6)p.y+=Math.max(0,2.4+span*sin(a));
     if(p.s<-16&&p.x>5&&p.x<17&&abs(p.s+23)<5.2){if(ox<=5||ox>=17)p.x=ox;else p.s=old}
@@ -458,21 +471,22 @@ const HarborPlay=window.HarborPlay=(()=>{
     const off=p.s<-16?(abs(p.x)>18.9||p.s<-30)&&!C.onLanding(p.x,p.s):p.s<-6?abs(p.x)>3:
      narrow(p.s)?abs(p.x)>3.8:balance?!supported(p.s,p.x):
      honey(p.s)&&!c&&(abs(p.x)>10||p.s>196.6&&p.s<267.4);
-    if(!off&&p.y<=0&&p.y>-.45){
+    if(!overBow&&!off&&p.y<=0&&p.y>-.45){
+     p.knocked=false;
      if(airborne&&p.v< -1){
       press(p,Math.min(.095,-p.v*.008));p.land=t;p.impact=Math.min(1,-p.v/9);
      }
      p.v=p.y=0;p.dive=false;p.jumpGate=false;
      if(c&&!c.breakAt)c.breakAt=g.frame+54;
     }
-    if(balance?off&&level(p)<=.12:p.y<-.45||off&&p.y<=0&&!p.cp){
+    if(overBow||(balance?off&&level(p)<=.12:p.y<-.45||off&&p.y<=0&&!p.cp)){
      const c=p.credit;
      if(c&&c.until>=t){g.feed.push({...c,victim:p.i,until:t+3.4,variant:g.frame%4});g.feed=g.feed.slice(-3)}
      p.guardUntil=0;p.route=null;p.credit=null;p.dead=p.cp?138:1;p.dive=false;p.head=0;
      const side=p.s>-23?1:-1;
      // Clear the rounded hull and side fins before descending to sea level.
      const shore=p.cp?0:side*(abs(p.x)>10?15:12);
-     p.fall={x:p.x,s:projected(p.s,t),h:balance?.12:floor(p),wet:balance,water:p.cp?p.s:onRamp(p.s)?clamp(projected(p.s,t),-12,-9):-23+shore,
+     p.fall={x:p.x,s:projected(p.s,t),h:overBow?Math.max(5.4,feet):balance?.12:floor(p),wet:balance,water:p.cp?p.s:onRamp(p.s)?clamp(projected(p.s,t),-12,-9):-23+shore,
       wx:p.cp?p.x:onRamp(p.s)?Math.sign(p.x||1)*6:clamp(p.x,-19,19),tx:0,ts:p.cp};
      if(!p.cp){
       const f=p.fall,w=C.rescueWater;
