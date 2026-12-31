@@ -42,7 +42,14 @@ const HarborCourse=window.HarborCourse=(()=>{
  }
  // +x = bow, -x = propeller/stern. s = layout.walk.startZ - worldZ.
  const rescueWater=Object.freeze({s:-23,vortexX:-35.4,gripOffset:1.04,lane:18.6,radius:4.2,
-  x0:-31.2,x1:-24.35,x2:-17.65,ladderOffset:4.65,y0:-.45,y1:5.49});
+  x0:-31.2,x1:-24.35,x2:-17.65,landingEnd:-18.45,landingHalf:2.2,ladderOffset:4.65,y0:-.45,y1:5.49});
+ function onLanding(x,s){
+  const w=rescueWater;
+  return x>=w.x1&&x<=w.landingEnd&&Math.abs(s-w.s+w.ladderOffset)<=w.landingHalf+1e-7;
+ }
+ function crestProgress(frame){
+  const u=Math.min(1,Math.max(0,(frame-1)/45));return u*u*(3-2*u);
+ }
  // Sample once per splash, then travel by distance rather than by curve parameter.
  // The three cubic arcs share tangents at the side current and vortex entrance.
  function drift(x,s,stream=0){
@@ -94,5 +101,5 @@ const HarborCourse=window.HarborCourse=(()=>{
   o.bank=ball?-4.25*Math.sin(phase)/type.r:0;
   return o;
  }
- return {drift,rescueWater,axes,halfWidth,halfLength,channel,boards,boardAt,fans,swings,doors,honey,narrow,rise,cells,hexRadius,honeyLayout,cellAt,obstacles:hillCount,hillPose};
+ return {drift,rescueWater,onLanding,crestProgress,axes,halfWidth,halfLength,channel,boards,boardAt,fans,swings,doors,honey,narrow,rise,cells,hexRadius,honeyLayout,cellAt,obstacles:hillCount,hillPose};
 })();

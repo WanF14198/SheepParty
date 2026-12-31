@@ -397,7 +397,7 @@ function harborWater(T,root){
   m.position.set((x+x2)/2,(y+y2)/2,(z+z2)/2);m.quaternion.setFromUnitVectors(up,d.normalize());ladder.add(m);
  }
  function plate(mat,x,y,z,dx,dy,dz){const m=new T.Mesh(cube,mat);m.position.set(x,y,z);m.scale.set(dx,dy,dz);ladder.add(m)}
- const top=w.y1, toe=w.y0-.15, edge=-18.45;
+ const top=w.y1, toe=w.y0-.15, edge=w.landingEnd;
  for(const k of [-1,1]){
   const side=k*2.16;
   rail(steel,.14,w.x0,toe,side,w.x1,top,side);
@@ -418,7 +418,7 @@ function harborWater(T,root){
  for(let i=0;i<9;i++){
   const dx=(edge-w.x1)/9;
   const x=w.x1+dx*(i+.5);
-  plate(steel,x,top-.09,0,dx+.012,.18,4.4);
+  plate(steel,x,top-.09,0,dx+.012,.18,2*w.landingHalf);
   for(const k of [-1,1])plate(i%2?steel:gold,x,top+.012,k*1.88,dx,.035,.42);
  }
 

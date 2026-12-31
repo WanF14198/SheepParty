@@ -57,7 +57,9 @@ const HarborPlay=window.HarborPlay=(()=>{
    if(count)tell(kicker,count>1?`爆射！一脚击飞 ${count} 只羊！`:'爆射命中！');
    b.hot=b.vx=b.vs=0;b.wait=.95;
   }
-  function nearby(p){return players.filter(q=>q!==p&&!q.dead&&!q.done&&abs(level(q)-level(p))<1.85).sort((a,b)=>distance(a,p)-distance(b,p))[0]}
+  // Only the exposed run across the landing is interruptible, never the ladder itself.
+  const crossing=q=>q.dead&&!q.cp&&q.fall?.crest>=12&&C.onLanding(q.x,q.s);
+  function nearby(p){return players.filter(q=>q!==p&&(!q.dead||crossing(q))&&!q.done&&abs(level(q)-level(p))<1.85).sort((a,b)=>distance(a,p)-distance(b,p))[0]}
   function attack(p){
    if(p.cd||p.lock||p.dive)return;
    const q=nearby(p);p.cd=cooldown;
@@ -72,6 +74,10 @@ const HarborPlay=window.HarborPlay=(()=>{
    if(q&&distance(p,q)<2.85){
     const a=Math.atan2(q.x-p.x,q.s-p.s);
     p.fx=sin(a);p.fs=cos(a);
+    if(crossing(q)){
+     // Release the scripted run at the visible contact point before applying knockback.
+     Object.assign(q,{dead:0,fall:null,v:0,vx:0,vs:0,slip:0,safe:0,rescued:0,cd:0,shot:0});
+    }
     if(hit(q,13*p.fx,13*p.fs,'被顶开了！',p.i)){
      pulse('bash',q.x-.75*p.fx,level(q)+1.45,projected(q.s,g.t)-.75*p.fs,!p.i||!q.i);
      tell(p,'头顶命中！');
@@ -299,7 +305,12 @@ const HarborPlay=window.HarborPlay=(()=>{
     if(f.travel>=f.route.length){f.grip=true;f.next=g.frame+39+p.i*3}
     return;
    }
-   if(f.crest){if(++f.crest>=47)p.dead=0;return}
+   if(f.crest){
+    const u=C.crestProgress(++f.crest);
+    p.x=w.x1+(w.x2-w.x1)*u;p.s=f.ts;p.y=.12*sin(Math.PI*u);
+    if(f.crest>=47)p.dead=0;
+    return;
+   }
    for(const key of ['cool','swing','guard'])if(f[key])f[key]--;
    if(f.stun){
     const u=--f.stun/24;f.rung=f.low+(f.high-f.low)*u*u*(3-2*u);return;
@@ -389,7 +400,7 @@ const HarborPlay=window.HarborPlay=(()=>{
     if(p.turn){p.s=clamp(p.s,415.6,424.4);p.x=Math.max(-9.3,p.x);if(p.x>=102){p.done=t;p.x=102;g.arrivals.push(p.i);continue}}
     else if(p.s>=-6&&boardAt(p.s)<0&&!C.channel(p.s)&&!honey(p.s)&&!narrow(p.s))p.x=clamp(p.x,-9.4,9.4);
     const c=tile(p.s,p.x);
-    const off=p.s<-16?abs(p.x)>18.9||p.s<-30:p.s<-6?abs(p.x)>3:
+    const off=p.s<-16?(abs(p.x)>18.9||p.s<-30)&&!C.onLanding(p.x,p.s):p.s<-6?abs(p.x)>3:
      narrow(p.s)?abs(p.x)>3.8:C.channel(p.s)?true:boardAt(p.s)>=0?abs(p.x-C.axes[boardAt(p.s)])>C.halfWidth*Math.cos(boards[boardAt(p.s)].angle)||floor(p)<.25:
      honey(p.s)&&!c&&(abs(p.x)>10||p.s>196.6&&p.s<267.4);
     if(!off&&p.y<=0&&p.y>-.45){

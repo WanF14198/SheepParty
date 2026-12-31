@@ -75,7 +75,7 @@ function harborScene({T,scene,layout,renderer},cam){
    const w=HarborCourse.rescueWater,age=f.age,u=smooth(age/39),d=f.travel;
    const left=f.route.length-d,at=f.route.point(d),a=f.route.point(d-1.3),b=f.route.point(d+1.3);
    const yaw=f.grip?-PI/2:Math.atan2(a.x-b.x,b.s-a.s);
-   const climb=f.rung/10,onto=smooth((f.crest-1)/45),side=f.side*w.gripOffset*smooth(1-left/7);
+   const climb=f.rung/10,onto=HarborCourse.crestProgress(f.crest),side=f.side*w.gripOffset*smooth(1-left/7);
    const stroke=sin(PI*f.rung),swim=u*(1-smooth(1-left/3)),reach=sin(PI*f.swing/17),stun=sin(PI*f.stun/24);
    const tilt=.39*smooth(1-left/3)*(1-smooth(climb*5-4));
    buoy.visible=false;
