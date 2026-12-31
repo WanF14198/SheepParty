@@ -12,7 +12,7 @@ function startCamera(world){
  picker.select(0);
  let id=0,game=R.create(),state='menu',practice=false,snap=true,last=0,acc=0;
  const keys=new Set();let guardFinger=null,climbFinger=null,jump=false,fire=false,finger=null,dx=0,dz=0;
- function resetInput(){keys.clear();guardFinger=climbFinger=null;jump=fire=false;finger=null;dx=dz=0;$('nub').style.transform='none'}
+ function resetInput(){keys.clear();guardFinger=climbFinger=null;jump=fire=false;releaseStick()}
  function change(mode){
   state=mode;resetInput();acc=0;last=performance.now();snap=true;
   world.scene.getObjectByName('harborActors').visible=mode!=='menu';
@@ -68,9 +68,29 @@ function startCamera(world){
   if(p.dead&&!p.cp){climbFinger=e.pointerId;action.setPointerCapture(e.pointerId)}else jump=true;
  };
  action.onpointerup=action.onpointercancel=action.onlostpointercapture=e=>{if(climbFinger===e.pointerId)climbFinger=null};
- const stick=$('stick');function move(e){if(e.pointerId!==finger)return;const b=stick.getBoundingClientRect(),x=e.clientX-b.left-b.width/2,y=e.clientY-b.top-b.height/2,k=b.width*.3,n=Math.max(k,Math.hypot(x,y));dx=x/n;dz=-y/n;$('nub').style.transform=`translate(${dx*k}px,${-dz*k}px)`}
- stick.onpointerdown=e=>{finger=e.pointerId;stick.setPointerCapture(finger);move(e)};stick.onpointermove=move;
- stick.onlostpointercapture=stick.onpointercancel=e=>{if(finger===e.pointerId){dx=dz=0;finger=null;$('nub').style.transform='none'}};
+ const zone=$('moveZone'),stick=$('stick'),nub=$('nub');
+ let originX,originY,travel;
+ function releaseStick(){
+  finger=null;dx=dz=0;stick.style.left=stick.style.top='';nub.style.transform='none';
+ }
+ zone.onpointerdown=e=>{
+  if(finger!==null||e.button!==0||state!=='play')return;
+  finger=e.pointerId;zone.setPointerCapture(finger);
+  originX=e.clientX;originY=e.clientY;
+  stick.style.left=originX+'px';stick.style.top=originY+'px';
+  // Keep full speed within a short thumb stroke even with the larger ring.
+  travel=Math.min(44,stick.clientWidth*.26);
+ };
+ zone.onpointermove=e=>{
+  if(e.pointerId!==finger)return;
+  const x=e.clientX-originX,y=e.clientY-originY,n=Math.hypot(x,y);
+  const scale=n<=3?0:Math.min(1,(n-3)/(travel-3))/n;
+  dx=x*scale;dz=-y*scale;
+  nub.style.transform=`translate(${dx*travel}px,${-dz*travel}px)`;
+ };
+ zone.onpointerup=zone.onpointercancel=zone.onlostpointercapture=e=>{
+  if(e.pointerId===finger)releaseStick();
+ };
  const held=(...codes)=>+codes.some(c=>keys.has(c));
  function step(){
   game.step({x:dx+held('KeyD','ArrowRight')-held('KeyA','ArrowLeft'),go:climbFinger!==null&&game.players[0].dead&&!game.players[0].cp?1:dz+held('KeyW','ArrowUp')-held('KeyS','ArrowDown'),jump,fire,holdFire:guardFinger!==null||keys.has('KeyJ')});jump=fire=false;
@@ -109,7 +129,7 @@ function startCamera(world){
   $('hud').classList.toggle('impact',t-p.connected<.11);
   const label=p.turn?'出口引桥':s<0?'登岸阶梯':s<76?'双跷跷板':s<131?'旋转横杆':s<193?'大摆锤':s<272?'蜂窝碎地':s<348?'障碍登山':'真假门';
   $('count').textContent=game.ready?Math.ceil(game.ready/60):t-(practice?31:0)<.6?'出发！':'';
-  $('buttons').hidden=$('stick').hidden=!!game.ready;
+  $('buttons').hidden=zone.hidden=!!game.ready;
   $('phase').textContent=game.ready?'全员就位':deck?'甲板乱斗':label;
   $('bar').style.width=(deck?t/30:R.clamp(R.progress(p)/532,0,1))*100+'%';
   $('rank').textContent=deck?'抢占阶梯口':`第 ${1+game.players.filter(q=>R.progress(q)>R.progress(p)).length} / 8`;
