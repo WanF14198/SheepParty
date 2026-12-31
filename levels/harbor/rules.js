@@ -38,6 +38,11 @@ const HarborPlay=window.HarborPlay=(()=>{
   const g={gate,effects:[],feed:[],players,rows,ball,ready:180,t:practice?31:0,frame:practice?1860:0,boards,cells,tilt,floor,supported,obstacles:Array.from({length:C.obstacles},(_,i)=>C.hillPose(i,practice?31:0)),arrivals:[],msg:'',until:0,step};
   function tell(p,text){if(!p.i){g.msg=text;g.until=g.t+1.35}}
   function pulse(kind,x,y,s,local){g.effects.push({kind,x,y,s,local,t:g.t})}
+  // Snapshot world impulse before steering, friction or a ramp changes velocity.
+  function react(p,x,s,power){
+   const length=hypot(x,s)||1;
+   p.struck=g.t;p.blow={x:x/length,s:s/length,power,yaw:Math.atan2(-p.fx,p.fs)};
+  }
   function hit(p,x,s,text,source=null,shot=false,direct=false){
    if(p.dead||p.done)return false;
    // A direct shot beats ordinary stagger immunity, never rescue protection.
@@ -50,7 +55,8 @@ const HarborPlay=window.HarborPlay=(()=>{
    }
    const head=source!==null&&!shot;
    if(source!==null&&!p.cp){p.knocked=true;p.jumpGate=false}
-   if(source!==null){p.struck=g.t;p.roll=Math.sign(x*p.fs-s*p.fx)||1}
+   react(p,x,s,direct?1:shot?.82:head?(hypot(x,s)>18?.75:.45):.66);
+   if(source===null)pulse('crash',p.x,level(p)+1.1,projected(p.s,g.t),!p.i);
    p.credit=source===null?null:{source,shot,until:g.t+(head?.72:1.55)};
    Object.assign(p,{vx:x,vs:s,v:direct?9:head?3.8:6,lock:direct?.47:shot?.32:head?.19:.48,safe:1.22,dive:false,head:0,shot:0});
    tell(p,text);return true;
@@ -213,9 +219,7 @@ const HarborPlay=window.HarborPlay=(()=>{
     const side=Math.sign(p.x-b.x||p.vx||p.i%2-.5),kind=b.type.kind;
     const weight=kind==='dumbbell',basket=kind==='basketball';
     const dx=basket?clamp(.66*b.vx+3.4*side,-10,10):side*(weight?7.5:5.3);
-    if(hit(p,dx,weight?-13:basket?-8:-10,weight?'躲开滚动哑铃！':basket?'小心弹跳篮球！':'小心滚动足球！')){
-     pulse('bash',p.x,level(p)+1.25,p.s,!p.i);
-    }
+    hit(p,dx,weight?-13:basket?-8:-10,weight?'躲开滚动哑铃！':basket?'小心弹跳篮球！':'小心滚动足球！');
     // At most one obstacle response per frame, including protected hits.
     break;
    }
@@ -394,7 +398,7 @@ const HarborPlay=window.HarborPlay=(()=>{
     if(p.dead){
      if(p.cp)p.dead--;else returnToDeck(p,input);
      if(!p.dead){
-      Object.assign(p,{x:p.fall.tx,s:p.fall.ts,y:0,v:0,vx:0,vs:0,falling:false,knocked:false,rescued:t+1.7,safe:1.7,slip:0,lock:0,dive:false});
+      Object.assign(p,{x:p.fall.tx,s:p.fall.ts,y:0,v:0,vx:0,vs:0,falling:false,knocked:false,blow:null,belly:false,heavy:false,rescued:t+1.7,safe:1.7,slip:0,lock:0,dive:false});
       if(!p.cp)Object.assign(p,{fx:1,fs:0,cd:0,shot:0,land:t,impact:.53});
       p.fall=null;
      }
@@ -475,6 +479,10 @@ const HarborPlay=window.HarborPlay=(()=>{
      p.knocked=false;
      if(airborne&&p.v< -1){
       press(p,Math.min(.095,-p.v*.008));p.land=t;p.impact=Math.min(1,-p.v/9);
+      p.belly=p.dive;p.heavy=!!p.blow&&p.blow.power>=.6&&t-p.struck<.95&&p.struck>(p.launch??-1);
+      if(p.impact>.33&&(p.heavy||p.dive||!p.i)){
+       pulse(p.heavy||p.dive?'slam':'land',p.x,floor(p)+.09,projected(p.s,t),!p.i);
+      }
      }
      p.v=p.y=0;p.dive=false;p.jumpGate=false;
      if(c&&!c.breakAt)c.breakAt=g.frame+54;
@@ -499,7 +507,18 @@ const HarborPlay=window.HarborPlay=(()=>{
     if(p.turn||p.s<0)continue;
     if(!p.falling&&!p.y)for(const c of [7,61,76,131,156,173,193,272,303,332,350,369,391,410])if(p.s>=c&&p.cp<c)p.cp=c;
     for(const f of fans){const a=t*f.w,dx=p.x-f.x,dz=p.s-f.s,r=dx*cos(a)+dz*sin(a);if(abs(r)<7.55&&abs(dz*cos(a)-dx*sin(a))<.85&&p.y<1)hit(p,-sin(a)*Math.sign(r*f.w)*9,-6,'跳过粉色横杆！')}
-    doors.forEach((s,k)=>{if(old<s-.65&&p.s>=s-.65){const d=rows[k][clamp(Math.floor((p.x+10)/4),0,4)];if(!d.good||abs(p.x-(rows[k].indexOf(d)*4-8))>1.2){p.s=s-.8;p.vs=-5;p.lock=.26;tell(p,d.good?'对准门中央':'假门！换一扇')}else if(!d.seen)tell(p,'撞开真门！');if(!d.good||p.s>=s-.65){if(!d.seen)d.at=t;d.seen=true}}});
+    doors.forEach((s,k)=>{
+     if(old>=s-.65||p.s<s-.65)return;
+     const lane=clamp(Math.floor((p.x+10)/4),0,4),d=rows[k][lane];
+     if(!d.good||abs(p.x-(lane*4-8))>1.2){
+      p.s=s-.8;p.vs=-5;p.lock=.26;react(p,0,-1,.32);
+      pulse('crash',p.x,level(p)+1,s,!p.i);
+      tell(p,d.good?'对准门中央':'假门！换一扇');
+      if(d.good)return;
+     }else if(!d.seen)tell(p,'撞开真门！');
+     if(!d.seen)d.at=t;
+     d.seen=true;
+    });
     for(const s of swings){const a=swing(s,t);if(hypot(p.s-s,p.x-6*sin(a),p.y+.85-(7.1-6*cos(a)))<2)hit(p,Math.sign(cos(t*2+s))*10,-3,'摆锤！等它荡开')}
     hillContact(p);
    }

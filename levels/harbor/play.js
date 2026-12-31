@@ -29,11 +29,20 @@ function startCamera(world){
  let audio;
  function sound(e){
   if(!e.local||!audio||audio.state!=='running')return;
-  const [from,to,len]=({boom:[180,35,.26],bash:[285,46,.17],kick:[360,86,.11],block:[830,340,.17]})[e.kind];
-  const tone=audio.createOscillator(),gain=audio.createGain(),now=audio.currentTime;
-  tone.type=e.kind==='bash'?'sine':'triangle';tone.frequency.setValueAtTime(from,now);tone.frequency.exponentialRampToValueAtTime(to,now+len);
-  gain.gain.setValueAtTime(.001,now);gain.gain.linearRampToValueAtTime(.24,now+.004);gain.gain.exponentialRampToValueAtTime(.001,now+len);
-  tone.connect(gain).connect(audio.destination);tone.start(now);tone.stop(now+len);
+  const spec=({boom:[175,32,.31],bash:[265,48,.17],kick:[390,78,.13],block:[850,510,.15],
+   crash:[210,40,.23],slam:[145,42,.16],land:[120,56,.09]})[e.kind];
+  if(!spec)return;
+  const [from,to,len]=spec,now=audio.currentTime;
+  function layer(hz,end,duration,peak,type,delay=0){
+   const tone=audio.createOscillator(),gain=audio.createGain(),at=now+delay;
+   tone.type=type;tone.frequency.setValueAtTime(hz,at);tone.frequency.exponentialRampToValueAtTime(end,at+duration);
+   gain.gain.setValueAtTime(.001,at);gain.gain.linearRampToValueAtTime(peak,at+.004);gain.gain.exponentialRampToValueAtTime(.001,at+duration);
+   tone.connect(gain).connect(audio.destination);tone.start(at);tone.stop(at+duration);
+  }
+  layer(from,to,len,e.kind==='land'?.085:.21,'sine');
+  if(e.kind==='block')layer(1100,1450,.12,.075,'sine',.045);
+  else if(e.kind!=='land')layer(from*4,to*2,.056,.093,'triangle');
+  if(e.kind==='boom'||e.kind==='crash')layer(96,34,.22,.15,'triangle',.045);
  }
  function start(short){
   if(window.AudioContext){audio??=new AudioContext();if(audio.state==='suspended')audio.resume().catch(()=>{})}
@@ -88,10 +97,10 @@ function startCamera(world){
     return row;
    }));
   }
-  for(const e of game.effects)if(!e.played){sound(e);e.played=true}
   $('fire').classList.toggle('loaded',game.canShoot(p)&&!p.cd&&!p.lock);
  }
  function hud(){const p=game.players[0],t=game.t,s=p.s,deck=t<30&&s<-16;
+  for(const e of game.effects)if(!e.played){sound(e);e.played=true}
   const timer=$('gateTimer'),left=Math.max(0,Math.ceil(30-t)),timing=!practice&&!game.ready&&left>0&&s<4&&R.gateGap(game.gate.angle)<R.hatch.clearance;
   timer.hidden=!timing;$('seconds').textContent=left;timer.classList.toggle('urgent',left<=5);
   $('hud').classList.toggle('timing',timing);
