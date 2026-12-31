@@ -14,14 +14,7 @@ function harborScene({T,scene,layout,renderer},cam){
   ctx.stroke(icon);ctx.fill(icon);ctx.strokeStyle='#fff';ctx.lineWidth=6;ctx.stroke(icon);
   if(blue){ctx.lineWidth=13;ctx.stroke(new Path2D('M60 81 L86 107 L134 54'))}
   if(label){
-   // Football patch, with high contrast panels even when the badge is distant.
-   ctx.save();ctx.translate(141,133);ctx.fillStyle='white';ctx.strokeStyle='#112343';ctx.lineWidth=6;
-   ctx.beginPath();ctx.arc(0,0,43,0,2*PI);ctx.fill();ctx.stroke();ctx.clip();ctx.fillStyle='#112343';
-   for(let i=0;i<5;i++){
-    ctx.rotate(2*PI/5);ctx.fill(new Path2D('M0 -18 L18 -6 L0 0 L-18 -6 Z M-15 -45 L0 -30 L15 -45 Z'));
-    ctx.lineWidth=3;ctx.stroke(new Path2D('M0 -16 L0 -34'));
-   }
-   ctx.restore();ctx.font='900 48px sans-serif';ctx.textAlign='center';ctx.strokeStyle='#102953';ctx.lineWidth=13;
+   ctx.font='900 48px sans-serif';ctx.textAlign='center';ctx.strokeStyle='#102953';ctx.lineWidth=13;
    ctx.strokeText(label,96,221);ctx.fillStyle='#fff';ctx.fillText(label,96,221)}
   const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;
   const o=new T.Sprite(new T.SpriteMaterial({map,depthWrite:false}));root.add(o);return o;
@@ -57,40 +50,12 @@ function harborScene({T,scene,layout,renderer},cam){
  });o.position.set(f.x,3.69,-f.s);return o});
  const gates=R.doors.map(s=>[0xf34b53,0x168cda,0xffae12,0x64bc33,0x9259d6].map((c,j)=>{
   const o=group(({put,box})=>{put('soft',c,0,0,0,3.93,4.36,.74);for(const k of [-1,1]){box(white,0,0,.44+.04*k,.22,4.45,.085,0,0,k*.73);box(navy,k*1.8,0,.37,.12,4.13,.13)}});
-  o.position.set(j*4-8,5.18,-s);return o;
+  o.position.set(j*4-8,R.height(s)+2.18,-s);return o;
  }));
  const hammers=R.swings.map(s=>{const o=group(({cyl,bar})=>{for(const k of [-1,1]){bar(navy,[0,0,k*.45],[0,-6,k*.45],.15);cyl(gold,0,-6,k*1.15,1.53,.32,0,PI/2);cyl(navy,0,-6,k*1.35,1.25,.14,0,PI/2);cyl(gold,0,-6,k*1.45,.56,.15,0,PI/2)}cyl(0x466784,0,-6,0,1.46,2.3,0,PI/2)});o.position.set(0,10.1,-s);return o});
- const rocks=Array.from({length:9},(_,i)=>group(({rock,cyl,box})=>{
-  if(i%2){cyl(0xc57b37,0,0,0,1.52,3.64,0,0,PI/2);for(let j=0;j<14;j++){const a=j*PI/7;box(j%2?0xb7662d:0xdf9343,0,-1.49*sin(a),1.49*cos(a),3.55,.64,.21,0,a)}for(const k of [-1,1])cyl(navy,k*1.28,0,0,1.66,.31,0,0,PI/2)}
-  else rock(i%4?0x90736a:0xb18769,0,0,0,1.68,1.7,1.68,i,.4);
- }));
  const items=R.items.map(([s,x,b])=>{const o=badge(b,b?'护盾':'加速');o.position.set(x,0,-s);return o});
- // Truncated icosahedron panel layout: 12 black pentagons and 20 white hexagons.
- function football(){
-  const c=document.createElement('canvas');c.width=512;c.height=256;
-  const ctx=c.getContext('2d'),img=ctx.createImageData(512,256),verts=[],faces=[];
-  const geo=new T.IcosahedronGeometry(1),attr=geo.attributes.position;
-  for(let i=0;i<attr.count;i+=3){
-   const center=new T.Vector3();
-   for(let j=i;j<i+3;j++){
-    const v=new T.Vector3().fromBufferAttribute(attr,j);center.add(v);
-    if(!verts.some(w=>w.distanceTo(v)<.001))verts.push(v);
-   }
-   faces.push(center.normalize());
-  }
-  geo.dispose();const n=new T.Vector3();
-  for(let y=0;y<256;y++)for(let x=0;x<512;x++){
-   const a=PI*(x+.5)/256,b=PI*(y+.5)/256;n.set(-cos(a)*sin(b),cos(b),sin(a)*sin(b));
-   let first=-2,second=-2,corner=-2;
-   for(const v of verts)corner=Math.max(corner,v.dot(n));
-   for(const v of faces){const d=v.dot(n);if(d>first){second=first;first=d}else second=Math.max(d,second)}
-   const color=corner>first*1.042?16:first-second<.012?125:255;
-   const k=(y*512+x)*4;img.data.set([color,color,Math.min(255,color+12),255],k);
-  }
-  ctx.putImageData(img,0,0);const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;
-  const o=new T.Mesh(new T.SphereGeometry(R.radius,40,28),new T.MeshPhongMaterial({map,shininess:8}));root.add(o);return o;
- }
- const ball=football();
+ const ball=harborBall(T,R.radius);root.add(ball);
+ const updateProps=harborProps(T,root,ball);
  const tail=Array.from({length:7},(_,i)=>mesh(new T.SphereGeometry(.48-i*.05,10,6),i<3?0xffea64:0xff6217,.86-i*.1));
  // Shared radial spark texture, fixed pool: no per-hit geometry allocation.
  const canvas=document.createElement('canvas');canvas.width=canvas.height=256;
@@ -137,7 +102,7 @@ function harborScene({T,scene,layout,renderer},cam){
  const upAxis=new T.Vector3(0,1,0),normal=new T.Vector3(),tilt=new T.Quaternion();
  const aim=new T.Vector3(),dest=new T.Vector3();let angle=0;
  function render(g,id,snap,dt){
-  const p=g.players[0],t=g.t,clock=t-g.ready/60;
+  const p=g.players[0],t=g.t,clock=t+(180-g.ready)/60;
   ramp.rotation.x=R.slope(t);
   const b=g.ball;
   const shake=effects(g,b);
@@ -146,13 +111,11 @@ function harborScene({T,scene,layout,renderer},cam){
   fans.forEach((o,i)=>o.rotation.y=t*R.fans[i].w);
   gates.forEach((row,i)=>row.forEach((o,j)=>{
    const d=g.rows[i][j],u=d.seen?smooth((t-d.at)/.32):0;
-   o.scale.y=d.good?1-u:1-.1*u;o.position.y=3+2.18*o.scale.y;
+   o.scale.y=d.good?1-u:1-.1*u;o.position.y=R.height(R.doors[i])+2.18*o.scale.y;
    o.children.forEach(m=>m.material.color.setHex(d.seen&&!d.good?0x722e44:0xffffff));
   }));
   hammers.forEach((o,i)=>o.rotation.z=R.swing(R.swings[i],t));
-  rocks.forEach((o,i)=>{const b=g.rocks[i],s=b.s??324;
-   o.position.set(b.x||0,R.height(s)+1.65-3.7*(1-smooth((s-234)/5)*smooth((324-s)/5)),-s);o.rotation.x=t*5;
-  });
+  updateProps(g);
   items.forEach((o,i)=>{const s=R.items[i][0],u=p.taken.has(i)?smooth((t-p.taken.get(i))/.36):0;
    o.position.y=R.height(s)+1.52+.13*sin(t*3+i)+u*1.8;o.scale.set(2.18,2.72,1).multiplyScalar(1-u);
   });
@@ -160,10 +123,10 @@ function harborScene({T,scene,layout,renderer},cam){
   arrow.visible=ring.visible&&!R.items.some(([s,x],i)=>!p.taken.has(i)&&s>p.s&&s-p.s<9&&Math.abs(x-p.x)<1.5);
   for(const q of g.players){const {root:o,shadow,buoy,splash,guard,shell,jets,update}=sheep[(id+q.i)%8];
    const s=q.s,z=-R.projected(s,t),a=R.slope(t),on=s>=-16&&s<-6;
-   const dy=on?Math.tan(a):s>=240&&s<320?.18:0,dx=q.turn&&q.x>=10&&q.x<90?-.18:0;
+   const dy=on?Math.tan(a):s>=280&&s<340?.24:0,dx=q.turn&&q.x>=10&&q.x<90?-.18:g.tilt(s);
    const deckEdge=s<-16&&(Math.abs(s+23)>5.6||Math.abs(q.x)>17.65);
    const hatch=s<-16&&Math.hypot(q.x+13,s+23)<2.32;
-   const h=R.height(s,q.x,t)+(hatch?.53:deckEdge?.1:dx?.12:.035),y=h+q.y,thrust=q.head?Math.min(1,(.235-q.head)*24,Math.pow(q.head/.17,2)):0;
+   const h=g.floor(q)+(hatch?.53:deckEdge?.1:dx?.12:.035),y=h+q.y,thrust=q.head?Math.min(1,(.235-q.head)*24,Math.pow(q.head/.17,2)):0;
    const runout=q.done?Math.min(24-2.2*g.arrivals.indexOf(q.i),(t-q.done)*6):0;
    o.position.set(q.x+runout+q.fx*.34*thrust,y,z-q.fs*.34*thrust);
    o.rotation.set(0,0,0);
@@ -187,12 +150,13 @@ function harborScene({T,scene,layout,renderer},cam){
    update(clock,!q.dead&&(q.done?runout<24-2.2*g.arrivals.indexOf(q.i):Math.hypot(q.vx,q.vs)>1)?'run':'idle');
    if(!q.i){arrow.position.set(q.x,o.position.y+3.12+.1*sin(t*5),z);ring.quaternion.copy(shadow.quaternion);ring.position.copy(shadow.position);ring.position.y+=.015}
   }
-  const anchor=sheep[id].root.position,x=X+anchor.x,z=Z+anchor.z,h=p.dead?anchor.y:R.height(p.s,p.x,t);
+  const anchor=sheep[id].root.position,x=X+anchor.x,z=Z+anchor.z,h=p.dead?anchor.y:g.floor(p);
   const deck=1-smooth((p.s+16)/11),blend=snap?1:1-Math.exp(-dt*9);
   angle+=((p.turn?PI/2:0)-angle)*blend;
   // Look down over the hull or bridge lip while the swimmer is below it.
   const water=p.dead?smooth((138-p.dead)/34)*smooth((p.dead-52)/24):0;
-  const follow=mix(mix(8.7,12,deck),1.5,water),up=mix(mix(5.7,14,deck),14,water),jump=p.dead?0:Math.max(0,p.y);
+  const wide=Math.max(smooth((p.s-1)/9)*smooth((81-p.s)/9),smooth((p.s-185)/10)*smooth((279-p.s)/11));
+  const follow=mix(mix(8.7+wide*2,12,deck),1.5,water),up=mix(mix(5.7+wide*5.7,14,deck),14,water),jump=p.dead?0:Math.max(0,p.y);
   dest.set(x-follow*sin(angle),h+up+jump*.52,z+follow*cos(angle));
   cam.position.lerp(dest,blend);
   dest.set(x+sin(angle)*3,h+1.55+jump*.42,z-cos(angle)*(3-2*deck));aim.lerp(dest,blend);

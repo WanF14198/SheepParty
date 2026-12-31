@@ -13,10 +13,10 @@ function startCamera({T, scene, renderer}) {
   function resize(){camera.aspect=innerWidth/innerHeight;camera.fov=camera.aspect<.6?64:48;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(devicePixelRatio,1.65));renderer.setSize(innerWidth,innerHeight);if(initial)overview();dirty=true}
   // Optional viewpoints only; no race state or player input.
   addEventListener('keydown',e=>{
-    if(e.ctrlKey||e.altKey||e.metaKey||e.repeat||!/^Digit[0-7]$/.test(e.code))return;
+    if(e.ctrlKey||e.altKey||e.metaKey||e.repeat||!/^Digit[0-8]$/.test(e.code))return;
     const i=Number(e.code.slice(-1));initial=i===0;
     if(initial)return overview();
-    const views=[null,[-142,24,414,-159,4,373],[-155,13,359,-159,4,331],[-159,13,286,-159,4,254],[-153,12,207,-159,5,173],[-156,13,125,-159,9,92],[-150,35,37,-159,17,-7],[-177,36,-49,-113,8,-59]];
+    const views=[null,[-142,24,414,-159,4,373],[-155,13,359,-159,4,331],[-159,13,286,-159,4,254],[-153,12,207,-159,5,173],[-156,22,176,-159,3,145],[-150,22,92,-159,9,49],[-159,32,18,-159,17,-22],[-177,36,-49,-113,8,-59]];
     const v=views[i];camera.position.set(...v.slice(0,3));camera.lookAt(...v.slice(3));dirty=true;
   });
   resize();addEventListener('resize',resize);
