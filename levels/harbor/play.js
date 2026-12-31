@@ -22,14 +22,14 @@ function startCamera(world){
   $('hud').hidden=mode!=='play';$('dialog').hidden=!['pause','done'].includes(mode);
   $('resume').hidden=mode==='done';$('race').hidden=mode!=='done';
   $('title').textContent=mode==='done'?`第 ${game.arrivals.indexOf(0)+1} 名过门`:'比赛暂停';
-  $('detail').textContent=mode==='done'?`${names[id]} · ${Math.ceil(game.t-(practice?31:0))} 秒 · 已记录本局到达顺序`:'闪电加速 3 秒 · 蓝盾抵挡一次攻击';
+  $('detail').textContent=mode==='done'?`${names[id]} · ${Math.ceil(game.t-(practice?31:0))} 秒 · 已记录本局到达顺序`:'跳跃后再按一次可飞扑 · 蜂窝变红时及时离开';
 
  }
  // Short synthesized impact sounds; unlock only from a user gesture.
  let audio;
  function sound(e){
   if(!e.local||!audio||audio.state!=='running')return;
-  const [from,to,len]=({boom:[180,35,.26],bash:[245,51,.13],kick:[360,86,.11],block:[830,340,.17],speed:[310,960,.18],shield:[490,740,.21]})[e.kind];
+  const [from,to,len]=({boom:[180,35,.26],bash:[245,51,.13],kick:[360,86,.11],block:[830,340,.17]})[e.kind];
   const tone=audio.createOscillator(),gain=audio.createGain(),now=audio.currentTime;
   tone.type='triangle';tone.frequency.setValueAtTime(from,now);tone.frequency.exponentialRampToValueAtTime(to,now+len);
   gain.gain.setValueAtTime(.001,now);gain.gain.linearRampToValueAtTime(.24,now+.004);gain.gain.exponentialRampToValueAtTime(.001,now+len);
@@ -85,10 +85,6 @@ function startCamera(world){
     if(!i&&e!==previous)row.className='pop';
     return row;
    }));
-  }
-  for(const [key,total,label] of [['rush',3,'⚡ 加速'],['shield',6,'◆ 护盾']]){
-   const el=$(key);el.hidden=!p[key]||!!p.dead;
-   if(!el.hidden){el.textContent=label+' '+p[key].toFixed(1)+'s';el.style.setProperty('--left',100*p[key]/total+'%')}
   }
   for(const e of game.effects)if(!e.played){sound(e);e.played=true}
   $('fire').classList.toggle('loaded',game.canShoot(p)&&!p.cd&&!p.lock);

@@ -6,28 +6,39 @@ const HarborCourse=window.HarborCourse=(()=>{
  const channel=s=>s>=35&&s<=37;
  const honey=s=>s>=196&&s<268, narrow=s=>s>135&&s<190;
  const rise=s=>.24*Math.max(0,Math.min(60,s-280));
- const rows=[],cells=[],pitch=Math.sqrt(12);
- for(let j=0;j<24;j++){
+ const hexRadius=2.4,pitch=Math.sqrt(3)*hexRadius,stride=1.5*hexRadius;
+ const rows=[],cells=[];
+ for(let j=0;j<20;j++){
   const row=[];rows.push(row);
-  for(let k=-5;k<=4;k++){
+  for(let k=-4;k<=3;k++){
    const x=(k+(j%2)*.5)*pitch;
    if(Math.abs(x)>16)continue;
-   // Staggered cuts: every column loses footing, but neighbouring rows allow detours.
-   const band=(j-3)/4;
-   const hole=Number.isInteger(band)&&((k+10+band*2)%5<3)||
-    j>1&&j<22&&j%4===1&&(k+17+j*3)%7===0;
-   const c={x,s:197.5+j*3,hole,id:cells.length};row.push(c);cells.push(c);
+   const c={x,s:196+(j+.5)*stride,id:cells.length,hole:false};row.push(c);cells.push(c);
   }
  }
- function cellAt(s,x){
-  if(!honey(s))return;
-  const j=Math.floor((s-196)/3);
-  for(let r=Math.max(0,j-1);r<=Math.min(23,j+1);r++){
-   const c=rows[r][Math.round(x/pitch-(r%2)*.5)+4+r%2];if(!c)continue;
-   const dx=Math.abs(x-c.x),ds=Math.abs(s-c.s);
-   if(dx<=pitch/2+1e-7&&ds+dx/Math.sqrt(3)<=2.000001)return c;
+ // Always leave a full row between cuts. Never remove both forward neighbours.
+ function honeyLayout(random){
+  const live=cells.map(c=>({...c,breakAt:0,back:0}));
+  for(let j=2+Math.floor(random()*2);j<19;j+=2){
+   const pool=rows[j].slice();
+   for(let n=2+Math.floor(random()*2);n&&pool.length;n--){
+    const c=pool[Math.floor(random()*pool.length)];live[c.id].hole=true;
+    for(let i=pool.length-1;i>=0;i--)if(Math.abs(pool[i].x-c.x)<pitch*1.1)pool.splice(i,1);
+   }
   }
-  // The wooden landing fills the scalloped ends of the first and last rows.
+  return live;
+ }
+ // Test the nearest supporting face, not the nearest centre (which may be a hole).
+ function cellAt(s,x,live=cells,foot=0){
+  if(!honey(s))return;
+  const j=Math.floor((s-196)/stride),limit=pitch/2+foot+1e-7;
+  let best,dist=Infinity;
+  for(let r=Math.max(0,j-1);r<=Math.min(rows.length-1,j+1);r++)for(const ref of rows[r]){
+   const c=live[ref.id],dx=Math.abs(x-c.x),ds=Math.abs(s-c.s);
+   if(c.hole||c.back||dx>limit||dx*.5+ds*Math.sqrt(.75)>limit)continue;
+   const d=dx*dx+ds*ds;if(d<dist){dist=d;best=c}
+  }
+  return best;
  }
  // +x = bow, -x = propeller/stern. s = layout.walk.startZ - worldZ.
  const rescueWater=Object.freeze({s:-23,vortexX:-35.4,gripOffset:1.04,lane:18.6,radius:4.2,
@@ -83,5 +94,5 @@ const HarborCourse=window.HarborCourse=(()=>{
   o.bank=ball?-4.25*Math.sin(phase)/type.r:0;
   return o;
  }
- return {drift,rescueWater,axes,halfWidth,halfLength,channel,boards,boardAt,fans,swings,doors,honey,narrow,rise,cells,cellAt,obstacles:hillCount,hillPose};
+ return {drift,rescueWater,axes,halfWidth,halfLength,channel,boards,boardAt,fans,swings,doors,honey,narrow,rise,cells,hexRadius,honeyLayout,cellAt,obstacles:hillCount,hillPose};
 })();

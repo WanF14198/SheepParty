@@ -4,7 +4,6 @@ const HarborPlay=window.HarborPlay=(()=>{
  const {abs,sin,cos,hypot}=Math, clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
  const C=HarborCourse,{doors,swings,boardAt,honey,narrow}=C;
  const fans=C.fans.map((s,i)=>({s,x:i%2?2:-2,w:i%2?-1.55:1.35}));
- const items=[[7,-3,0],[77,0,1],[112,4,0],[133,-2,1],[162,0,0],[193,2,0],[274,-3,1],[298,5,0],[328,-5,1],[350,0,0],[390,4,0]];
  // s is a material coordinate on the gangway. Project the same rigid span in physics and rendering.
  const slope=t=>{const u=clamp(t/30,0,1);return 1.17*(1-u*u*(3-2*u))-Math.atan(.24)};
  const span=Math.hypot(10,2.4),onRamp=s=>s>=-16&&s<-6;
@@ -15,11 +14,11 @@ const HarborPlay=window.HarborPlay=(()=>{
  const progress=p=>p.turn?420+10+p.x:p.s;
  function create(practice=false,random=Math.random){
   const rows=doors.map(()=>{const a=Math.floor(random()*5);return Array.from({length:5},(_,i)=>({good:i===a,seen:false}))});
-  const players=Array.from({length:8},(_,i)=>({i,x:(i%4-1.5)*2.6,s:practice?(i<4?0:3):(i<4?-25.5:-20.5),y:0,v:0,vx:0,vs:0,fx:0,fs:1,lock:0,safe:0,cd:0,shield:0,rush:0,slip:0,dead:0,cp:0,turn:false,dive:false,done:0,taken:new Map(),head:0,shot:0,speed:i?5.95+random()*1.05:7.6}));
+  const players=Array.from({length:8},(_,i)=>({i,x:(i%4-1.5)*2.6,s:practice?(i<4?0:3):(i<4?-25.5:-20.5),y:0,v:0,vx:0,vs:0,fx:0,fs:1,lock:0,safe:0,cd:0,slip:0,dead:0,cp:0,turn:false,dive:false,done:0,head:0,shot:0,speed:i?5.95+random()*1.05:7.6}));
   const distance=(a,b)=>hypot(a.x-b.x,projected(a.s,g.t)-projected(b.s,g.t));
   const boards=C.boards.map(()=>({angle:0,w:0}));
-  const cells=C.cells.map(c=>({...c,breakAt:0,back:0}));
-  const tile=(s,x)=>{const c=C.cellAt(s,x);return c&&cells[c.id]};
+  const cells=C.honeyLayout(random);
+  const tile=(s,x)=>C.cellAt(s,x,cells,.38);
   const tilt=s=>Math.tan(boards[boardAt(s)]?.angle||0);
   const offset=(s,x)=>(x-(C.axes[boardAt(s)]??0))*tilt(s);
   function press(p,power){
@@ -34,12 +33,10 @@ const HarborPlay=window.HarborPlay=(()=>{
   function hit(p,x,s,text,source=null,shot=false,direct=false){
    if(p.dead||p.done)return false;
    // A direct shot beats ordinary stagger immunity, never rescue protection.
-   const blocked=p.safe&&(!direct||p.rescued>g.t||p.guarded>g.t);
-   if(blocked||p.shield){
-    if(!blocked){p.shield=0;p.safe=1.25;p.guarded=g.t+1.25;tell(p,'护盾挡下了！')}
-    if(source!==null||!blocked){
+   if(p.safe&&(!direct||p.rescued>g.t)){
+    if(source!==null){
      pulse('block',p.x,level(p)+1,projected(p.s,g.t),!p.i||source===0);
-     if(source!==null)tell(players[source],blocked?'对手保护中！':'被护盾挡下！');
+     tell(players[source],'对手保护中！');
     }
     return false;
    }
@@ -162,7 +159,7 @@ const HarborPlay=window.HarborPlay=(()=>{
     hillForecastFrame=g.frame;
     hillForecast=Array.from({length:hillSteps},(_,j)=>Array.from({length:C.obstacles},(_,i)=>C.hillPose(i,g.t+(j+1)*hillDt)));
    }
-   const speed=p.speed*(p.rush?1.42:1),lanes=[preferred,p.x,-8,-5.4,-2.7,0,2.7,5.4,8];
+   const speed=p.speed,lanes=[preferred,p.x,-8,-5.4,-2.7,0,2.7,5.4,8];
    let best=Infinity,answer;
    for(const go of [1,.35,0])for(const target of lanes){
     let x=p.x,s=p.s,vx=p.vx,vs=p.vs;
@@ -195,7 +192,7 @@ const HarborPlay=window.HarborPlay=(()=>{
     if(hit(p,dx,weight?-13:basket?-8:-10,weight?'躲开滚动哑铃！':basket?'小心弹跳篮球！':'小心滚动足球！')){
      pulse('bash',p.x,level(p)+1.25,p.s,!p.i);
     }
-    // At most one obstacle response per frame, including a shield block.
+    // At most one obstacle response per frame, including protected hits.
     break;
    }
   }
@@ -217,14 +214,14 @@ const HarborPlay=window.HarborPlay=(()=>{
     target=(i%3-1)*1.25;
     const next=swings.find(d=>d>s);
     if(next&&next-s>2.3&&next-s<4.5){
-     const eta=g.t+(next-s)/(p.speed*(p.rush?1.42:1))+.06;
+     const eta=g.t+(next-s)/(p.speed)+.06;
      if(abs(sin(eta*2+next))<.85)go=0;
     }
    }else if(s<270){
     // Pick a clear approach after a rescue rather than following a broken trail.
     if(s<194&&p.route==null){
-     const lanes=[-12.9,-9.45,-6,-2.55,.9,4.35,7.8,11.25];
-     const cost=x=>cells.reduce((n,c)=>n+(abs(c.x-x)<1.72&&(c.back||c.breakAt)?1:0),0)
+     const lanes=Array.from({length:8},(_,j)=>(j-3.5)*3.65);
+     const cost=x=>cells.reduce((n,c)=>n+(abs(c.x-x)<2.08&&(c.hole||c.back||c.breakAt)?1:0),0)
        +players.filter(q=>q!==p&&!q.dead&&q.s>190&&q.s<256&&q.route===x).length*8;
      p.route=lanes.reduce((a,b)=>cost(b)<cost(a)?b:a,lanes[i]);
     }
@@ -235,7 +232,7 @@ const HarborPlay=window.HarborPlay=(()=>{
      const unsafe=d=>{
       if(!honey(s+d))return false;
       const c=tile(s+d,x+clamp(target-x,-d*.6,d*.6));
-      return c?c.hole||c.back||c.breakAt&&c.breakAt<=g.frame+d*10+4:abs(x)>10;
+      return !c||c.breakAt&&c.breakAt<=g.frame+d*10+4;
      };
      // Launch just before the lip. Only dive when the predicted landing is unsafe.
      if(!p.y)jump=[.3,.8,1.3,1.75].some(unsafe);
@@ -338,13 +335,13 @@ const HarborPlay=window.HarborPlay=(()=>{
     if(p.dead){
      if(p.cp)p.dead--;else returnToDeck(p,input);
      if(!p.dead){
-      Object.assign(p,{x:p.fall.tx,s:p.fall.ts,y:0,v:0,vx:0,vs:0,rescued:t+1.7,safe:1.7,shield:0,rush:0,slip:0,lock:0,dive:false});
+      Object.assign(p,{x:p.fall.tx,s:p.fall.ts,y:0,v:0,vx:0,vs:0,rescued:t+1.7,safe:1.7,slip:0,lock:0,dive:false});
       if(!p.cp)Object.assign(p,{fx:1,fs:0,cd:0,shot:0,land:t,impact:.53});
       p.fall=null;
      }
      continue;
     }
-    for(const key of ['lock','cd','safe','shield','rush','head','shot'])p[key]=Math.max(0,p[key]-dt);
+    for(const key of ['lock','cd','safe','head','shot'])p[key]=Math.max(0,p[key]-dt);
     let {x=0,go=0,jump,fire}=p.i?bot(p):input;
     const n=Math.max(1,hypot(x,go));x/=n;go/=n;
     if(p.turn)[x,go]=[go,-x];
@@ -359,7 +356,7 @@ const HarborPlay=window.HarborPlay=(()=>{
        p.vx=fx*15.5;p.vs=fs*15.5;
       }
      }
-     const k=(p.dive?1.15:p.y?5:14)*dt,speed=p.speed*(p.rush?1.42:1);
+     const k=(p.dive?1.15:p.y?5:14)*dt,speed=p.speed;
      if(!p.head&&!p.shot&&hypot(x,go)>.1){p.fx=x/hypot(x,go);p.fs=go/hypot(x,go)}
      if(fire)attack(p);
      p.vx+=(x*speed-p.vx)*k;p.vs+=(go*speed-p.vs)*k;
@@ -394,7 +391,7 @@ const HarborPlay=window.HarborPlay=(()=>{
     const c=tile(p.s,p.x);
     const off=p.s<-16?abs(p.x)>18.9||p.s<-30:p.s<-6?abs(p.x)>3:
      narrow(p.s)?abs(p.x)>3.8:C.channel(p.s)?true:boardAt(p.s)>=0?abs(p.x-C.axes[boardAt(p.s)])>C.halfWidth*Math.cos(boards[boardAt(p.s)].angle)||floor(p)<.25:
-     honey(p.s)?(c?c.hole||c.back:abs(p.x)>10||p.s>196.5&&p.s<267.5):false;
+     honey(p.s)&&!c&&(abs(p.x)>10||p.s>196.6&&p.s<267.4);
     if(!off&&p.y<=0&&p.y>-.45){
      if(airborne&&p.v< -1){
       press(p,Math.min(.095,-p.v*.008));p.land=t;p.impact=Math.min(1,-p.v/9);
@@ -405,7 +402,7 @@ const HarborPlay=window.HarborPlay=(()=>{
     if(p.y<-.45||off&&p.y<=0&&(!p.cp||boardAt(p.s)>=0&&floor(p)<.25)){
      const c=p.credit;
      if(c&&c.until>=t){g.feed.push({...c,victim:p.i,until:t+3.4,variant:g.frame%4});g.feed=g.feed.slice(-3)}
-     p.route=null;p.credit=null;p.dead=p.cp?138:1;p.dive=false;p.shield=p.rush=p.head=0;
+     p.route=null;p.credit=null;p.dead=p.cp?138:1;p.dive=false;p.head=0;
      const side=p.s>-23?1:-1;
      // Clear the rounded hull and side fins before descending to sea level.
      const shore=p.cp?0:side*(abs(p.x)>10?15:12);
@@ -421,7 +418,6 @@ const HarborPlay=window.HarborPlay=(()=>{
     }
     if(p.turn||p.s<0)continue;
     if(!p.y)for(const c of [7,61,76,131,156,173,193,272,303,332,350,369,391,410])if(p.s>=c&&p.cp<c)p.cp=c;
-    items.forEach(([s,x,blue],i)=>{if(!p.taken.has(i)&&abs(s-p.s)<1&&abs(x-p.x)<1.5&&p.y<2.1){p.taken.set(i,t);if(blue)p.shield=6;else p.rush=3;pulse(blue?'shield':'speed',p.x,level(p)+1,p.s,!p.i);tell(p,blue?'护盾 · 挡一次攻击':'加速 3 秒')}});
     for(const f of fans){const a=t*f.w,dx=p.x-f.x,dz=p.s-f.s,r=dx*cos(a)+dz*sin(a);if(abs(r)<7.55&&abs(dz*cos(a)-dx*sin(a))<.85&&p.y<1)hit(p,-sin(a)*Math.sign(r*f.w)*9,-6,'跳过粉色横杆！')}
     doors.forEach((s,k)=>{if(old<s-.65&&p.s>=s-.65){const d=rows[k][clamp(Math.floor((p.x+10)/4),0,4)];if(!d.good||abs(p.x-(rows[k].indexOf(d)*4-8))>1.2){p.s=s-.8;p.vs=-5;p.lock=.26;tell(p,d.good?'对准门中央':'假门！换一扇')}else if(!d.seen)tell(p,'撞开真门！');if(!d.good||p.s>=s-.65){if(!d.seen)d.at=t;d.seen=true}}});
     for(const s of swings){const a=swing(s,t);if(hypot(p.s-s,p.x-6*sin(a),p.y+.85-(7.1-6*cos(a)))<2)hit(p,Math.sign(cos(t*2+s))*10,-3,'摆锤！等它荡开')}
@@ -467,5 +463,5 @@ const HarborPlay=window.HarborPlay=(()=>{
   }
   return g;
  }
- return {create,slope,span,projected,radius,cooldown,height,swing,progress,fans,doors,swings,items,clamp};
+ return {create,slope,span,projected,radius,cooldown,height,swing,progress,fans,doors,swings,clamp};
 })();

@@ -5,20 +5,6 @@ function harborScene({T,scene,layout,renderer},cam){
  const gold=0xffc527,navy=0x193859,white=0xfff2d6;
  function group(draw){const o=new T.Group(),m=createGeometry(T,o);draw(m);m.flush();o.children.forEach(c=>c.castShadow=false);root.add(o);return o}
  function mesh(geom,c,opacity=1){const o=new T.Mesh(geom,new T.MeshBasicMaterial({color:c,transparent:opacity<1,opacity,depthWrite:opacity===1}));root.add(o);return o}
- // Camera-facing badges keep the symbol and name legible even at low angles.
- function badge(blue,label){
-  const c=document.createElement('canvas');c.width=192;c.height=240;
-  const ctx=c.getContext('2d');ctx.lineJoin='round';
-  ctx.fillStyle=blue?'#027edc':'#ff9c00';ctx.strokeStyle='#142950';ctx.lineWidth=14;
-  const icon=new Path2D(blue?'M96 12 L167 38 Q167 137 96 170 Q25 137 25 38 Z':'M91 11 L159 11 L117 75 L164 75 L49 172 L77 102 L32 102 Z');
-  ctx.stroke(icon);ctx.fill(icon);ctx.strokeStyle='#fff';ctx.lineWidth=6;ctx.stroke(icon);
-  if(blue){ctx.lineWidth=13;ctx.stroke(new Path2D('M60 81 L86 107 L134 54'))}
-  if(label){
-   ctx.font='900 48px sans-serif';ctx.textAlign='center';ctx.strokeStyle='#102953';ctx.lineWidth=13;
-   ctx.strokeText(label,96,221);ctx.fillStyle='#fff';ctx.fillText(label,96,221)}
-  const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;
-  const o=new T.Sprite(new T.SpriteMaterial({map,depthWrite:false}));root.add(o);return o;
- }
  const sheep=Array.from({length:8},(_,i)=>{
   const model=SheepRace.makeSheep(T,i);root.add(model.root);
   const shadow=mesh(new T.CircleGeometry(.78,24),0x112343,.34);shadow.rotation.x=-PI/2;
@@ -27,17 +13,10 @@ function harborScene({T,scene,layout,renderer},cam){
    bar(j%8<3?0xffffff:0xff4621,at(j),at(j+1),.24);
   }});
   const splash=mesh(new T.RingGeometry(.82,1,32),0xffffff,.9);splash.rotation.x=-PI/2;
-  const guard=badge(true,'');guard.scale.set(1.12,1.4,1);
-  const shell=new T.Mesh(new T.SphereGeometry(1.38,24,16),new T.ShaderMaterial({
-   transparent:true,depthWrite:false,
-   vertexShader:`varying float rim;void main(){vec4 v=modelViewMatrix*vec4(position,1.);rim=1.-max(0.,dot(normalize(normalMatrix*normal),normalize(-v.xyz)));gl_Position=projectionMatrix*v;}`,
-   fragmentShader:`varying float rim;void main(){gl_FragColor=vec4(mix(vec3(.04,.55,1.),vec3(.68,1.,1.),rim),.11+.88*rim*rim);}`
-  }));root.add(shell);
-  const jets=group(({box})=>{for(const k of [-1,1])for(let j=0;j<3;j++)box(j===1?0xff9822:0xffed58,k*(.4+j*.18),.34+j*.31,1.16+j*.23,.095,.085,1.95-j*.35)});
   const limbs=[];
   model.root.traverse(part=>{if(part.name==='arm'||part.name==='leg')limbs.push(part)});
   const wake=[-1,1].map(()=>{const m=mesh(new T.RingGeometry(.81,1,24),0xdbffff,.72);m.rotation.x=-PI/2;return m});
-  return {...model,shadow,buoy,splash,guard,shell,jets,limbs,wake};
+  return {...model,shadow,buoy,splash,limbs,wake};
  });
  const arrow=mesh(new T.ConeGeometry(.32,.51,5),0xffda00);arrow.rotation.z=PI;
  const ring=mesh(new T.RingGeometry(.81,.96,32),0xffdb36);ring.rotation.x=-PI/2;
@@ -51,12 +30,11 @@ function harborScene({T,scene,layout,renderer},cam){
   bar(0xff357f,[-7.2,0,0],[7.2,0,0],.41);
   for(const k of [-1,1]){ball(0xff8a16,k*7.2,0,0,.54,.54,.54);for(const r of [2,4,6])bar(white,[k*r-.24,0,0],[k*r+.24,0,0],.425)}
  });o.position.set(f.x,3.69,-f.s);return o});
- const gates=R.doors.map(s=>[0xf34b53,0x168cda,0xffae12,0x64bc33,0x9259d6].map((c,j)=>{
-  const o=group(({put,box})=>{put('soft',c,0,0,0,3.93,4.36,.74);for(const k of [-1,1]){box(white,0,0,.44+.04*k,.22,4.45,.085,0,0,k*.73);box(navy,k*1.8,0,.37,.12,4.13,.13)}});
+ const gates=R.doors.map(s=>Array.from({length:5},(_,j)=>{
+  const o=group(m=>harborDoor(m,j,0,0,0));
   o.position.set(j*4-8,R.height(s)+2.18,-s);return o;
  }));
  const hammers=R.swings.map(s=>{const o=group(({cyl,bar})=>{for(const k of [-1,1]){bar(navy,[0,0,k*.45],[0,-6,k*.45],.15);cyl(gold,0,-6,k*1.15,1.53,.32,0,PI/2);cyl(navy,0,-6,k*1.35,1.25,.14,0,PI/2);cyl(gold,0,-6,k*1.45,.56,.15,0,PI/2)}cyl(0x466784,0,-6,0,1.46,2.3,0,PI/2)});o.position.set(0,10.1,-s);return o});
- const items=R.items.map(([s,x,b])=>{const o=badge(b,b?'护盾':'加速');o.position.set(x,0,-s);return o});
  const ball=harborBall(T,R.radius);root.add(ball);
  const updateProps=harborProps(T,root,ball);
  const tail=Array.from({length:7},(_,i)=>mesh(new T.SphereGeometry(.48-i*.05,10,6),i<3?0xffea64:0xff6217,.86-i*.1));
@@ -79,7 +57,7 @@ function harborScene({T,scene,layout,renderer},cam){
   let jolt=0;
   bursts.forEach(({flash,wave},i)=>{
    const e=g.effects[g.effects.length-1-i];flash.visible=wave.visible=!!e;if(!e)return;
-   const u=(g.t-e.t)/.4,big=e.kind==='boom',blue=e.kind==='block'||e.kind==='shield';
+   const u=(g.t-e.t)/.4,big=e.kind==='boom',blue=e.kind==='block';
    const c=blue?0x44eaff:big?0xff6319:0xffdb31;
    flash.visible=e.kind!=='kick';
    flash.position.set(e.x,e.y,-e.s);flash.scale.setScalar((big?5.2:3.1)*(.45+Math.sqrt(u)));
@@ -151,17 +129,18 @@ function harborScene({T,scene,layout,renderer},cam){
   fans.forEach((o,i)=>o.rotation.y=t*R.fans[i].w);
   gates.forEach((row,i)=>row.forEach((o,j)=>{
    const d=g.rows[i][j],u=d.seen?smooth((t-d.at)/.32):0;
-   o.scale.y=d.good?1-u:1-.1*u;o.position.y=R.height(R.doors[i])+2.18*o.scale.y;
+   // Retract into the header, then cull. Never flatten meshes onto the planks.
+   o.visible=!d.good||u<1;
+   o.scale.y=d.good?Math.max(.01,1-u):1;
+   o.position.y=R.height(R.doors[i])+2.18*(d.good?1+u:1);
+   o.position.z=-R.doors[i]-(d.good?0:.3*sin(u*PI));
    o.children.forEach(m=>m.material.color.setHex(d.seen&&!d.good?0x722e44:0xffffff));
   }));
   hammers.forEach((o,i)=>o.rotation.z=R.swing(R.swings[i],t));
   updateProps(g);
-  items.forEach((o,i)=>{const s=R.items[i][0],u=p.taken.has(i)?smooth((t-p.taken.get(i))/.36):0;
-   o.position.y=R.height(s)+1.52+.13*sin(t*3+i)+u*1.8;o.scale.set(2.18,2.72,1).multiplyScalar(1-u);
-  });
   ring.visible=!p.dead&&!p.done;
-  arrow.visible=ring.visible&&!R.items.some(([s,x],i)=>!p.taken.has(i)&&s>p.s&&s-p.s<9&&Math.abs(x-p.x)<1.5);
-  for(const q of g.players){const {root:o,shadow,buoy,splash,guard,shell,jets,update}=sheep[(id+q.i)%8];
+  arrow.visible=ring.visible;
+  for(const q of g.players){const {root:o,shadow,buoy,splash,update}=sheep[(id+q.i)%8];
    const s=q.s,z=-R.projected(s,t),a=R.slope(t),on=s>=-16&&s<-6;
    const dy=on?Math.tan(a):s>=280&&s<340?.24:0,dx=q.turn&&q.x>=10&&q.x<90?-.18:g.tilt(s);
    const deckEdge=s<-16&&(Math.abs(s+23)>5.6||Math.abs(q.x)>17.65);
@@ -190,10 +169,6 @@ function harborScene({T,scene,layout,renderer},cam){
    shadow.rotation.set(-PI/2,0,0);shadow.quaternion.premultiply(tilt);
    buoy.visible=splash.visible=!!q.dead;
    if(q.dead)rescue(q,o,buoy,splash);
-   shell.visible=!!q.shield&&!q.dead;shell.position.copy(o.position);shell.position.y+=1.22;
-   shell.scale.setScalar(1.04+.035*sin(t*8));
-   jets.visible=!!q.rush&&!q.dead;jets.position.copy(o.position);jets.rotation.copy(o.rotation);jets.scale.z=1+.18*sin(32*t);
-   guard.visible=!!q.shield;guard.position.copy(o.position);guard.position.y+=2.92;guard.position.x+=q.i?0:.82;
    update(clock,q.dead&&!q.cp&&q.fall.crest?'run':!q.dead&&(q.done?runout<24-2.2*g.arrivals.indexOf(q.i):Math.hypot(q.vx,q.vs)>1)?'run':'idle');
    paddle(q,sheep[(id+q.i)%8]);
    if(!q.i&&q.dead&&!q.cp){

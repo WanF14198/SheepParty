@@ -54,7 +54,7 @@ function buildBoardwalk({T,scene,models, layout}) {
     }
   }
   // Underlap the scalloped hex edges without covering the first and last tiles.
-  for(const s of [196.24,267.76])box(wood,X,2.83,Z(s),20,.3,.56);
+  for(const s of [196.30,267.70])box(wood,X,2.83,Z(s),20,.3,.64);
   for(const s of [5,finish])for(let i=0;i<40;i++){
     const row=Math.floor(i/20);
     box((row+i)%2?navy:white,X+i%20-9.5,H(s)+.065,Z(s+row),1,.045,1);
@@ -73,19 +73,7 @@ function buildBoardwalk({T,scene,models, layout}) {
         ball(0xff8628,...at(k*7.2),.54,.54,.54);
       }
     });
-    const colors=[0xf34b53,0x168cda,0xffae12,0x64bc33,0x9259d6];
-    for(const s of C.doors)for(let i=-2;i<=2;i++) {
-      const x=X+i*4,z=Z(s),c=colors[i+2];
-      soft(c,x,H(s)+2.18,z,3.92,4.36,.68);
-      for(const k of sides){
-        box(c,x+k*1.79,H(s)+2.18,z,.31,4.28,.94);
-        box(c,x,H(s)+2.18+k*1.99,z,3.84,.32,.93);
-        for(const f of sides){
-          box(0xffedba,x,H(s)+2.18,z+f*(.4+.046*k),.23,4.46,.082,0,0,k*.73);
-          for(const h of [H(s)+.22,H(s)+4.13])put('pin',navy,x+k*1.75,h,z+f*.49,.108,.09,.108,0,pi/2);
-        }
-      }
-    }
+    for(const s of C.doors)for(let j=0;j<5;j++)harborDoor(models,j,X+j*4-8,H(s)+2.18,Z(s));
   }
   C.swings.forEach((s,i)=>{
     const z=Z(s),a=[-.49,.72,-.28,.52][i],x=X+6*Math.sin(a),y=10.1-6*Math.cos(a);
@@ -244,7 +232,7 @@ function harborProps(T,root,ball){
   const m=new T.InstancedMesh(new T.CylinderGeometry(a,b,h,6),new T.MeshLambertMaterial(),count);
   m.frustumCulled=false;root.add(m);return m;
  }
- const base=layer(1.98,1.91,.68),cap=layer(1.83,1.96,.12);
+ const h=C.hexRadius,base=layer(h-.02,h-.1,.68),cap=layer(h-.09,h-.04,.12);
  function tiles(cells,frame){
   for(const c of cells){
    const heat=c.breakAt?1-(c.breakAt-frame)/54:0;
@@ -258,7 +246,7 @@ function harborProps(T,root,ball){
   }
   for(const m of [base,cap])m.instanceMatrix.needsUpdate=m.instanceColor.needsUpdate=true;
  }
- tiles(C.cells,0);
+ tiles(C.honeyLayout(()=>.41),0);
  const current=harborWater(T,root);
  const {PI,sin,cos,sqrt,atan}=Math;
  const plastic=new T.MeshPhongMaterial({color:0xf07122,shininess:23});
@@ -328,6 +316,26 @@ function harborProps(T,root,ball){
 }
 
 // Same root as harborProps: (deckX, 0, walk.startZ), local Z=-s.
+// All five mystery hatches use the same relief in map preview and play.
+function harborDoor({put,box,cyl,bar,ball},j,x,y,z){
+ const c=[0xf34b53,0x168cda,0xffae12,0x64bc33,0x9259d6][j],ink=0x183351,cream=0xfff5d6;
+ const panel=(color,dy,dz,w,h,d)=>put('soft',color,x,y+dy,z+dz,w,h,d);
+ panel(ink,0,0,3.98,4.32,.72);panel(c,0,.14,3.76,4.12,.66);
+ for(const k of [-1,1]){
+  panel(cream,k*1.72,.49,3.36,.13,.07);
+  for(const l of [-1,1]){
+   put('soft',ink,x+k*1.72,y+l*1.26,z+.48,.36,.5,.22);
+   cyl(0xffc348,x+k*1.72,y+l*1.26,z+.62,.102,.09,0,Math.PI/2);
+  }
+  for(const h of [-1.12,1.12])box(cream,x+k*.94,y+h,z+.49,1.02,.21,.08,0,0,k*.56*Math.sign(h));
+ }
+ for(const [color,r,d] of [[ink,1.15,.52],[0xffb52b,1.05,.6],[ink,.83,.68]])cyl(color,x,y,z+d,r,.12,0,Math.PI/2);
+ for(let i=0;i<8;i++)ball(cream,x+.94*Math.cos(i*Math.PI/4),y+.94*Math.sin(i*Math.PI/4),z+.68,.055,.055,.05);
+ const mark=[[-.31,.26],[-.23,.46],[0,.54],[.24,.47],[.31,.28],[.25,.12],[0,-.04],[0,-.19]].map(([u,v])=>[x+u,y+v,z+.78]);
+ mark.forEach((v,i)=>{ball(cream,...v,.105,.105,.105);if(i)bar(cream,mark[i-1],v,.104)});
+ ball(cream,x,y-.48,z+.78,.13,.13,.13);
+}
+
 function harborWater(T,root){
  const w=HarborCourse.rescueWater, z=-w.s, lane=w.lane;
  const time={value:0};
@@ -355,15 +363,27 @@ function harborWater(T,root){
     band=max(band,tail*(1.-smoothstep(1.55,3.15,abs(offset))));
     dz=mix(dz,offset,tail);
     path=mix(path,-22.-14.*atan(max(0.,stern.x),max(.001,stern.y)),tail);
-    float phase=mod(path+tick*5.-side*2.,7.4)-3.7;
-    float arrow=(1.-smoothstep(.12,.31,abs(phase+.83-.87*abs(dz))))*(1.-smoothstep(.88,1.16,abs(dz)));
-    float streak=pow(.5+.5*sin(phase*2.+dz*3.),5.)*smoothstep(.55,1.45,abs(dz));
     float wash=1.-smoothstep(vr-.6,vr+1.85,r);
-    float spiral=pow(.5+.5*cos(2.*(a-tick*1.6)+r*1.95),12.);
-    float foam=wash*spiral*smoothstep(.37,.95,r)*(.69+.31*cos(r*2.8+tick*3.));
-    float fringe=(1.-smoothstep(.06,.27,abs(r-vr)))*(.38+.32*cos(6.*a-tick*2.5));
-    float white=clamp(band*(.87*arrow+.20*streak)+foam*.92+fringe*.55,0.,1.);
-    gl_FragColor=vec4(mix(vec3(.015,.64,.79),vec3(.91,1.,1.),white),clamp(.37*band+.43*wash+.65*white,0.,.95));
+    // Break up the flow edges with two scales of travelling capillary waves.
+    float t=tick, ripple=sin(2.2*p.x+1.8*p.y+2.3*t)+.48*sin(4.7*p.y-3.1*p.x-3.*t);
+    float river=path+5.*t+.21*ripple, across=dz+.17*sin(path*1.8+t)+.1*ripple;
+    float phase=mod(river-side*2.,7.4)-3.7;
+    float arrow=(1.-smoothstep(.08,.24,abs(phase+.83-.87*abs(dz))))*(1.-smoothstep(.74,1.12,abs(dz)));
+    float lace=sin(9.*across+sin(2.*river))+sin(4.*river+3.*across)+.5*ripple;
+    float glints=smoothstep(1.37,2.2,lace);
+    float banks=1.-smoothstep(.04,.53,abs(abs(across)-2.14));
+    float strand=sin(5.*across+1.25*river+ripple*.4);
+    float rr=r+.12*ripple+.13*sin(5.*a-t*2.);
+    float curl=3.*a-4.5*t+rr*2.7;
+    float foam=smoothstep(.57,.99,cos(curl)+.18*lace)*smoothstep(.28,1.,r);
+    float rim=1.-smoothstep(.03,.48,abs(rr-vr));
+    float white=band*(.64*arrow+.35*glints+banks*(.38+.27*strand));
+    white+=wash*(foam*.82+rim*.67+.32*glints);
+    vec3 cyan=mix(vec3(.01,.49,.77),vec3(.13,.88,.91),.48+.19*strand+.12*ripple);
+    vec3 eddy=mix(vec3(.025,.26,.54),vec3(.02,.84,.87),smoothstep(.1,vr,rr)+.12*sin(curl));
+    vec2 fade=smoothstep(vec2(0.),vec2(1.8),vec2(37.,26.)-abs(p+vec2(5.,0.)));
+    gl_FragColor=vec4(mix(mix(cyan,eddy,wash),vec3(.91,1.,1.),min(white,1.)),
+      fade.x*fade.y*min(.98,.48*band+.78*wash+.52*white));
    }`
  }));
  // Sea is y=0; the existing shadow plane is y=.018. Keep depth tests against hull/props.
